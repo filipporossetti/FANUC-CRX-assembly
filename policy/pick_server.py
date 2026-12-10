@@ -4,7 +4,7 @@ Loop:
   1. wait until the robot takes a new picture (PHYS_YOLO runs Find at Snap)
   2. download it, find the part (YOLO model, or the blob detector)
   3. convert the part centre to robot X, Y with robot/calib.json
-  4. write R[32]=X, R[33]=Y, R[31]=1 (only with --send)
+  4. write R[32]=dX, R[33]=dY (from the taught pick point), R[31]=1 (only with --send)
 
 Without --send it only prints what it would send: use that first.
 
@@ -60,8 +60,9 @@ def main():
         x, y = cal.to_robot(u, v)
         print(f"part at px ({u:.0f},{v:.0f}) score {score:.2f} -> X={x:.1f} Y={y:.1f}  ({time.time() - t0:.1f}s)")
         if args.send:
-            fanuc_send.send_target(robot, x, y, limits)
-            print("  sent")
+            pick_xy = fanuc_send.taught_pick(robot)
+            fanuc_send.send_target(robot, x, y, limits, pick_xy)
+            print(f"  sent dX={x - pick_xy[0]:.1f} dY={y - pick_xy[1]:.1f}")
 
 
 if __name__ == "__main__":

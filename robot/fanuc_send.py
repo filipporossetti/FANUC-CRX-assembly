@@ -5,8 +5,10 @@ program PHYS_YOLO waits for R[31]=1, then reads R[32] (X) and R[33] (Y).
 
 Registers (checked free on 2026-12-11: R[27]..R[40] empty and unused):
     R[31]  target ready flag   PC sets 1, robot clears to 0
-    R[32]  target X (mm, User Frame 0)
-    R[33]  target Y (mm, User Frame 0)
+    R[32]  dX: target X minus the taught pick point X (mm, World)
+    R[33]  dY: target Y minus the taught pick point Y (mm, World)
+The robot adds (dX, dY) to its taught pick point with Offset,PR[30], so the
+gripper height and angle always come from the taught point.
 
 Write method: the controller's built-in KAREL web helper ComSet, the same
 service the web pendant uses:
@@ -43,13 +45,27 @@ def write_reg(robot, n, value, real=True):
     robot.get(f"/KAREL/ComSet?sValue={value}&sIndx={n}&sRealFlag={1 if real else -1}&sFc=2")
 
 
-def send_target(robot, x, y, limits):
-    """Write X, Y, then the ready flag last, so the robot never reads half a target."""
+def taught_pick(robot, program="PHYS_YOLO", point="Pick"):
+    """World X, Y of the taught pick point, read from the program listing (GET only)."""
+    txt = re.sub(r"<[^>]*>", "", robot.get(f"/md/{program.lower()}.ls").text)
+    m = re.search(rf'P\[\d+:"{point}"\]\{{(.*?)\}};', txt, re.S)
+    if not m:
+        raise RuntimeError(f"point '{point}' not found in {program}")
+    blk = m.group(1)
+    if not re.search(r"UF\s*:\s*0\b", blk):
+        raise RuntimeError(f"{program} P[{point}] must be taught in User Frame 0")
+    x = float(re.search(r"X\s*=\s*(-?[\d.]+)", blk).group(1))
+    y = float(re.search(r"Y\s*=\s*(-?[\d.]+)", blk).group(1))
+    return x, y
+
+
+def send_target(robot, x, y, limits, pick_xy):
+    """Write dX, dY, then the ready flag last, so the robot never reads half a target."""
     (xmin, xmax), (ymin, ymax) = limits
     if not (xmin <= x <= xmax and ymin <= y <= ymax):
         raise ValueError(f"target X={x:.1f} Y={y:.1f} is outside the plate limits {limits}")
-    write_reg(robot, R_X, round(x, 2))
-    write_reg(robot, R_Y, round(y, 2))
+    write_reg(robot, R_X, round(x - pick_xy[0], 2))
+    write_reg(robot, R_Y, round(y - pick_xy[1], 2))
     write_reg(robot, R_READY, 1, real=False)
 
 
