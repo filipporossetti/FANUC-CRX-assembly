@@ -2,6 +2,8 @@
 robot_ip: 10.250.3.25      # port CD38A
 local_ip: 10.250.3.20      # Mac USB Ethernet (AX88179B, en8). Leave empty on another machine.
 timeout_s: 5
-# Path of the iRVision runtime image on the controller web server (served under /td/).
-# Not confirmed yet: take a SNAP on the tablet, then run `python robot/fanuc_snap.py --discover`.
-image_path:
+# The camera image is read from the iRVision Runtime Display (see robot/fanuc_snap.py).
+# Safety box for targets sent to the robot, User Frame 0 (World), mm.
+# Set from the calibration points; targets outside are refused.
+plate_x: [0, 0]
+plate_y: [0, 0]

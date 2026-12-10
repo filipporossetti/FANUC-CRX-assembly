@@ -4,18 +4,22 @@ It never sends commands to the robot. It only makes HTTP GET requests to the
 controller's web server: the iRVision "Runtime Display" page, and the image file
 that page shows (served under /td/).
 
-The robot has to take the picture itself, either with SNAP / SNAP+FIND on the
-tablet or inside a TP program. This script downloads the latest image it finds
-and saves it with a numbered name (00001.jpg, 00002.jpg, ...), which is the
-frame layout Atlas expects.
+How it works (same requests the Runtime Display web page makes):
+  1. GET /SOFTPART/SFVTRN?request=refresh&value=<H>x<W>&webpage=vrfrmn
+     The answer holds the last RUN_FIND time stamp (last_ustick), the vision
+     process name, how many parts were found and the image file name, e.g.
+     loadImage('CV_IG1.BMP', 1024, 1272).
+  2. GET /td/<file> returns that image as an 8-bit grey BMP.
+The image only changes when the robot runs a vision process (RUN_FIND in a TP
+program, or Find 1 on the tablet). A new last_ustick means a new picture.
 
 Usage:
-    python robot/fanuc_snap.py --discover              # list candidate image URLs
-    python robot/fanuc_snap.py --out data/frames/run1   # save new images as they appear
+    python robot/fanuc_snap.py --status                # show the last snap info
+    python robot/fanuc_snap.py --once out.png           # save the last image
+    python robot/fanuc_snap.py --out data/frames/run1   # save every new snap
 """
 
 import argparse
-import hashlib
 import io
 import re
 import sys
@@ -59,65 +63,80 @@ class Robot:
         r.raise_for_status()
         return r
 
-    def discover(self):
-        """Read the Runtime Display pages and list anything that looks like an image path."""
-        pages = ["/frh/vision/vrfrmn.stm", "/frh/vision/vrstat.stm",
-                 "/frh/vision/vrtabl.stm", "/frh/vision/vrimgp.htm"]
-        found = set()
-        for p in pages:
-            try:
-                txt = self.get(p).text
-            except requests.RequestException as e:
-                print(f"  {p}: {e}")
-                continue
-            for m in re.findall(r"[\w/\.\-]+\.(?:png|bmp|jpg|jpeg)", txt, re.I):
-                found.add(m)
-        return sorted(found)
+    def status(self, height=1024, width=1280):
+        """Last snap info from the Runtime Display: ustick, process, found, image file and size."""
+        txt = self.get(f"/SOFTPART/SFVTRN?request=refresh&value={height}x{width}&webpage=vrfrmn").text
+        info = {}
+        ticks = re.findall(r"last_ustick = (\d+);", txt)
+        info["ustick"] = int(ticks[-1]) if ticks else None
+        m = re.search(r"loadImage\('([^']*)',\s*(\d+),\s*(\d+)\)", txt)
+        if m:
+            info["file"], info["height"], info["width"] = m.group(1), int(m.group(2)), int(m.group(3))
+        m = re.search(r"txtProcName'\)\.refresh\('([^']*)'", txt)
+        info["process"] = m.group(1) if m else None
+        m = re.search(r"\['Found','(\d+)'\]", txt)
+        info["found"] = int(m.group(1)) if m else None
+        m = re.search(r"txtTime'\)\.refresh\('([^']*)'", txt)
+        info["time"] = m.group(1) if m else None
+        return info
 
-    def latest_image(self):
-        if not self.image_path:
-            raise SystemExit("image_path is not set in robot/config.yaml. Run with --discover first.")
-        r = self.get(self.image_path + f"?nocache=1&id={int(time.time() * 1000)}")
-        return r.content
+    def image(self, info):
+        """Download the image named in a status() answer. Returns a PIL image (grey)."""
+        if not info.get("file"):
+            raise RuntimeError("No runtime image yet: run a vision process on the robot first.")
+        r = self.s.get(f"{self.base}/td/{info['file']}?nocache=1&id={int(time.time() * 1000)}",
+                       timeout=max(self.timeout, 30))
+        r.raise_for_status()
+        return Image.open(io.BytesIO(r.content)).convert("L")
+
+    def wait_new_snap(self, last_ustick, poll=0.5, timeout=None):
+        """Block until the robot runs a new vision process, return its status()."""
+        t0 = time.time()
+        while True:
+            info = self.status()
+            if info.get("ustick") and info["ustick"] != last_ustick:
+                return info
+            if timeout and time.time() - t0 > timeout:
+                return None
+            time.sleep(poll)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-c", "--config", default=str(HERE / "config.yaml"))
-    ap.add_argument("--discover", action="store_true")
-    ap.add_argument("--out", help="folder where frames are saved")
-    ap.add_argument("--interval", type=float, default=1.0, help="seconds between checks")
-    ap.add_argument("--max", type=int, default=0, help="stop after N new frames (0 = run until Ctrl-C)")
+    ap.add_argument("--status", action="store_true", help="print the last snap info")
+    ap.add_argument("--once", metavar="FILE", help="save the last image to FILE")
+    ap.add_argument("--out", help="folder where every new snap is saved")
+    ap.add_argument("--max", type=int, default=0, help="stop after N new frames (0 = until Ctrl-C)")
     args = ap.parse_args()
 
     robot = Robot(load_cfg(args.config))
 
-    if args.discover:
-        cands = robot.discover()
-        print("Candidate image paths:" if cands else "No image path found. Take a SNAP on the tablet first, then retry.")
-        for c in cands:
-            print("  ", c)
+    if args.status:
+        print(robot.status())
         return
-
+    if args.once:
+        info = robot.status()
+        robot.image(info).save(args.once)
+        print(f"saved {args.once}  {info}")
+        return
     if not args.out:
-        sys.exit("--out is required (or use --discover)")
+        sys.exit("use --status, --once FILE or --out DIR")
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    n = len(list(out.glob("*.jpg")))
-    last = None
-    print(f"Saving new camera images to {out} (Ctrl-C to stop)")
+    n = len(list(out.glob("*.png")))
+    last = robot.status().get("ustick")
+    print(f"Waiting for new snaps, saving to {out} (Ctrl-C to stop)")
     try:
         while True:
-            data = robot.latest_image()
-            h = hashlib.sha1(data).hexdigest()
-            if h != last:  # only keep images that changed (a new SNAP)
-                last = h
-                n += 1
-                Image.open(io.BytesIO(data)).convert("RGB").save(out / f"{n:05d}.jpg", quality=95)
-                print(f"  saved {n:05d}.jpg")
-                if args.max and n >= args.max:
-                    break
-            time.sleep(args.interval)
+            info = robot.wait_new_snap(last)
+            last = info["ustick"]
+            n += 1
+            robot.image(info).save(out / f"{n:05d}.png")
+            print(f"  saved {n:05d}.png  ({info.get('process')}, found={info.get('found')})")
+            if args.max and n >= args.max:
+                break
     except KeyboardInterrupt:
         pass
 

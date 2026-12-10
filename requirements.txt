@@ -1,5 +1,7 @@
-# Robot image grabber (runs on the Mac or any machine that reaches the robot)
 requests
 pyyaml
 pillow
-# Atlas has its own requirements: third_party/Atlas/requirements.txt (GPU host)
+numpy
+opencv-python-headless
+# YOLO training / inference:
+# ultralytics
