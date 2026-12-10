@@ -1,0 +1,3 @@
+[submodule "third_party/Atlas"]
+	path = third_party/Atlas
+	url = https://github.com/ch3ryllam/Atlas.git
