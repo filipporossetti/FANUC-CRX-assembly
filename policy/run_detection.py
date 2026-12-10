@@ -9,6 +9,7 @@ Usage (on the GPU host, inside the 'atlas' conda env):
 """
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,8 +31,14 @@ def main():
 
     cmd = [sys.executable, "quick_run.py", "--input_dir", str(frames),
            "--fps", str(args.fps), "--gpus", *map(str, args.gpus)]
+    # Atlas' VLM step (and its subprocesses) import `openai`. Put our shim first so
+    # they talk to Claude through the local CLI instead of the paid OpenAI API.
+    env = os.environ.copy()
+    shim = str(ROOT / "policy" / "llm_shim")
+    env["PYTHONPATH"] = shim + os.pathsep + env.get("PYTHONPATH", "")
     print("Running:", " ".join(cmd))
-    subprocess.run(cmd, cwd=ATLAS, check=True)
+    print(f"VLM: Claude via local CLI, model {env.get('CLAUDE_VLM_MODEL', 'claude-opus-5-5')}")
+    subprocess.run(cmd, cwd=ATLAS, check=True, env=env)
     print(f"Done. Outputs: {ATLAS / '_pred_out' / 'custom'} and {ATLAS / '_vis_out' / 'custom'}")
 
 

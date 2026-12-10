@@ -48,9 +48,16 @@ Follow `third_party/Atlas/README.md` (conda env `atlas`, torch cu126, SAM2, Crop
 python policy/run_detection.py --frames data/frames/run1 --fps 1
 ```
 
+## LLM: Claude instead of GPT
+Atlas' VLM step (`Atlas/prediction/prompt_vlm.py`) was written for the OpenAI API (GPT-4.1, paid).
+Here it uses **Claude through the local Claude Code CLI**, with no API key and no paid API:
+- `policy/claude_vlm.py` is an OpenAI-compatible client that sends the same text + images to `claude -p` (stream-json, no tools, no MCP).
+- `policy/llm_shim/openai/` stands in for the `openai` package. `policy/run_detection.py` puts it first on `PYTHONPATH`, so Atlas' code stays unchanged.
+- Model: `CLAUDE_VLM_MODEL` (default `claude-opus-5-5`). Atlas' `gpt-4.1` setting is mapped to it.
+- The machine running Atlas needs the `claude` CLI installed and logged in.
+
 ## Known limits / open points
 - **Atlas needs an NVIDIA GPU.** It does not run on the Mac.
-- **Atlas calls the OpenAI API (GPT-4.1)** in `Atlas/prediction/prompt_vlm.py`, even with `--skip_fp --skip_temporal_alignment`. That is a paid API. Next step: swap that call for a local/free model, or use only Atlas' segmentation/tracking stages.
 - **Atlas is an offline video tracker**, not a real-time detector. It returns object masks per frame, not robot pick coordinates.
 - **Pixel → robot coordinates** is not done yet. It needs a camera calibration (iRVision calibration data or our own) and a fixed snap pose.
 - **`image_path` is not confirmed yet.** The runtime display serves the image under `/td/`, but the file name still has to be confirmed with `--discover` after a SNAP.
