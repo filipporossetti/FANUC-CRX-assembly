@@ -19,14 +19,17 @@ import cv2
 import numpy as np
 
 
-def detect_blob(gray, min_area_frac=0.002, max_area_frac=0.2):
+def detect_blob(gray, min_area_frac=0.002, max_area_frac=0.2, dark=80):
     """Dark parts on the light perforated plate. Holes are removed by size."""
     h, w = gray.shape
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
-    # Otsu split between plate (light) and part/holes (dark)
-    _, mask = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    # Close the bright centre of a ring so the part is one blob
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    # Fixed dark threshold: the part is near black, the plate light grey.
+    # (Otsu failed when the top of the image was darker: the part merged
+    # with the shaded plate edge.)
+    mask = ((blur < dark) * 255).astype(np.uint8)
+    # Small closing only: joins the tyre treads without merging the part
+    # with a table hole next to it (a big kernel shifted the centre).
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
     out = []
     for i in range(1, n):

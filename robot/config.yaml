@@ -5,5 +5,5 @@ timeout_s: 5
 # The camera image is read from the iRVision Runtime Display (see robot/fanuc_snap.py).
 # Safety box for targets sent to the robot, User Frame 0 (World), mm.
 # Set from the calibration points; targets outside are refused.
-plate_x: [0, 0]
-plate_y: [0, 0]
+plate_x: [5, 270]     # calibration points 34..242 + 30 mm margin
+plate_y: [-695, -410]  # calibration points -667..-439 + 30 mm margin

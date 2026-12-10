@@ -67,7 +67,7 @@ class Robot:
         """Last snap info from the Runtime Display: ustick, process, found, image file and size."""
         txt = self.get(f"/SOFTPART/SFVTRN?request=refresh&value={height}x{width}&webpage=vrfrmn").text
         info = {}
-        ticks = re.findall(r"last_ustick = (\d+);", txt)
+        ticks = re.findall(r"last_ustick = (-?\d+);", txt)
         info["ustick"] = int(ticks[-1]) if ticks else None
         m = re.search(r"loadImage\('([^']*)',\s*(\d+),\s*(\d+)\)", txt)
         if m:
