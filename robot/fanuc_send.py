@@ -11,7 +11,7 @@ Registers (checked free on 2026-12-11: R[27]..R[40] empty and unused):
 Write method: the controller's built-in KAREL web helper ComSet, the same
 service the web pendant uses:
     GET /KAREL/ComSet?sValue=<v>&sIndx=<n>&sRealFlag=<1 real|-1 int>&sFc=2
-Not verified on this controller yet. Verify once with `--test`, which writes
+Verified on this controller on 2026-12-11 with `--test`, which writes
 R[40] and reads it back from /md/numreg.va.
 """
 
