@@ -1,212 +1,312 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>made-cobot · pick</title>
+<title>MADE · Cobot pick</title>
 <style>
-  :root {
-    --bg:#f3f3f0; --panel:#ffffff; --ink:#1b1b19; --mute:#6f6f69; --line:#e1e1db;
-    --accent:#2457a6; --accent-soft:#e8eef8; --go:#1f7a47; --go-soft:#e2f2e8;
-    --warn:#9a5a00; --warn-soft:#fbefd9; --bad:#c0261c; --bad-soft:#fbe4e1;
-    --r:12px;
+  @font-face { font-family:"Manrope"; src:url("/fonts/Manrope-latin.woff2") format("woff2");
+               font-weight:400 800; font-display:swap; }
+
+  /* ---------- tokens (MADE) ---------- */
+  :root, [data-theme="light"] {
+    --ground:#f3f4f6; --surface:#ffffff; --surface-2:#eceef1; --rule:#e2e5e9;
+    --text:#14161a; --muted:#5a616b;
+    --accent:#2e50fa; --accent-press:#1532ef; --on-accent:#ffffff; --accent-soft:#e9edff;
+    --value:#101870; --logo:#16406e;
+    --ok:#1d7a45; --ok-bg:#e2f2e9; --warn:#8a5300; --warn-bg:#fbeed6; --stop:#c8231a; --stop-bg:#fbe3e1;
+    --view:#0e1116;
   }
+  [data-theme="dark"] {
+    --ground:#0f1217; --surface:#171b22; --surface-2:#1f242d; --rule:#2a303a;
+    --text:#e9ecf1; --muted:#9aa3b0;
+    --accent:#2e50fa; --accent-press:#1532ef; --on-accent:#ffffff; --accent-soft:#1c2550;
+    --value:#84adff; --logo:#e9ecf1;
+    --ok:#4cc982; --ok-bg:#15301f; --warn:#f0b04a; --warn-bg:#33270f; --stop:#ff5a4e; --stop-bg:#3a1714;
+    --view:#0a0c10;
+  }
+  :root { --r:8px; --gutter:40px; --ease:cubic-bezier(.2,.8,.2,1); --t:320ms; }
+
   * { box-sizing:border-box; }
   html, body { height:100%; }
-  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-         background:var(--bg); color:var(--ink); display:flex; flex-direction:column; }
+  body { margin:0; font:15px/1.5 "Manrope", -apple-system, system-ui, sans-serif; font-weight:500;
+         background:var(--ground); color:var(--text); display:flex; flex-direction:column;
+         transition:background var(--t) var(--ease), color var(--t) var(--ease); }
+  .big-num, .kv b { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
+  button { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
-  /* ---------- top bar ---------- */
-  header { display:flex; align-items:center; gap:14px; padding:12px 20px; background:var(--panel);
-           border-bottom:1px solid var(--line); }
-  header h1 { font-size:17px; margin:0; font-weight:700; letter-spacing:-.01em; }
-  .dot { width:10px; height:10px; border-radius:50%; background:#bbb; display:inline-block; margin-right:6px; }
-  .dot.ok { background:var(--go); } .dot.bad { background:var(--bad); }
-  #conn { font-size:13px; color:var(--mute); display:flex; align-items:center; }
+  /* ---------- header ---------- */
+  header { display:flex; align-items:center; gap:24px; padding:0 var(--gutter); height:68px; background:var(--surface);
+           transition:background var(--t) var(--ease); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .wordmark { font-weight:800; font-size:20px; letter-spacing:.08em; color:var(--logo); }
+  .brand img { height:24px; display:block; }
+  .brand .app { font-weight:600; color:var(--muted); }
+  .state { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
+  .dot.ok { background:var(--ok); } .dot.bad { background:var(--stop); }
   .spacer { flex:1; }
+  .seg { display:flex; background:var(--surface-2); border-radius:var(--r); padding:3px; }
+  .seg button { border:0; background:transparent; padding:0 18px; height:38px; border-radius:6px; cursor:pointer;
+                font-weight:700; color:var(--muted); transition:background var(--t) var(--ease), color var(--t) var(--ease); }
+  .seg button.on { background:var(--surface); color:var(--text); }
+  .seg button.on.live { background:var(--stop); color:#fff; }
+  .textbtn { border:0; background:transparent; cursor:pointer; font-weight:700; color:var(--muted); height:44px; padding:0 4px; }
+  .textbtn b { color:var(--text); }
+  .lang span { color:var(--muted); font-weight:600; } .lang span.on { color:var(--text); font-weight:800; }
 
-  /* mode switch: big, impossible to miss */
-  .mode { display:flex; border:2px solid var(--line); border-radius:999px; overflow:hidden; background:#f7f7f4; }
-  .mode button { border:0; background:transparent; font:inherit; font-weight:700; padding:10px 20px;
-                 cursor:pointer; color:var(--mute); }
-  .mode button.on.dry { background:var(--warn-soft); color:var(--warn); }
-  .mode button.on.live { background:var(--bad); color:#fff; }
-
-  #banner { display:none; background:var(--bad); color:#fff; text-align:center; font-weight:700;
-            padding:6px; font-size:14px; letter-spacing:.02em; }
-  body.live #banner { display:block; }
-  body.live header { border-bottom-color:var(--bad); }
+  #banner { max-height:0; overflow:hidden; background:var(--stop); color:#fff; font-weight:700; font-size:14px;
+            text-align:center; transition:max-height var(--t) var(--ease); }
+  #banner div { padding:8px var(--gutter); }
+  body.live #banner { max-height:60px; }
 
   /* ---------- layout ---------- */
-  main { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:18px; padding:18px 20px;
-         min-height:0; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:16px; }
-  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute);
-             margin:0 0 12px; font-weight:700; }
-  .left { display:flex; flex-direction:column; gap:18px; min-width:0; }
-  .right { display:flex; flex-direction:column; gap:18px; }
+  main { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:var(--gutter);
+         padding:32px var(--gutter) var(--gutter); min-height:0; }
+  .col { display:flex; flex-direction:column; gap:24px; min-width:0; }
+  .tile { background:var(--surface); border-radius:var(--r); padding:20px; transition:background var(--t) var(--ease); }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 14px; }
 
   /* ---------- camera ---------- */
-  #view { position:relative; display:flex; align-items:center; justify-content:center;
-          background:#1e1e1c; border-radius:10px; height:46vh; min-height:280px; overflow:hidden; }
-  #cv { display:none; position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
-  #imgmeta { position:absolute; left:12px; bottom:12px; display:none; gap:8px; }
-  .chip { font-size:12px; font-weight:600; padding:4px 9px; border-radius:999px; background:rgba(20,20,18,.72);
-          color:#eee; backdrop-filter:blur(4px); }
-  .chip.warn { background:rgba(154,90,0,.9); color:#fff; }
-  #empty { color:#9a9a94; text-align:center; padding:20px; }
-  #empty b { color:#d8d8d2; display:block; font-size:16px; margin-bottom:4px; }
-  #loading { display:none; position:absolute; inset:0; background:rgba(20,20,18,.55); color:#fff;
-             align-items:center; justify-content:center; font-weight:600; }
-  .legend { display:flex; gap:16px; font-size:13px; color:var(--mute); margin-top:10px; flex-wrap:wrap; align-items:center; }
-  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:3px; }
+  #view { position:relative; background:var(--view); border-radius:var(--r); height:52vh; min-height:300px; overflow:hidden; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; opacity:0; transition:opacity 420ms var(--ease); }
+  #cv.shown { opacity:1; }
+  #empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+           color:#8d95a1; gap:4px; }
+  #empty b { color:#e3e6eb; font-size:17px; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700;
+             background:rgba(10,12,16,.55); opacity:0; pointer-events:none; transition:opacity var(--t) var(--ease); }
+  #loading.on { opacity:1; }
+  #imgmeta { position:absolute; left:14px; bottom:14px; display:flex; gap:8px; opacity:0; transition:opacity var(--t) var(--ease); }
+  #imgmeta.on { opacity:1; }
+  .chip { font-size:12.5px; font-weight:700; padding:5px 10px; border-radius:6px; background:rgba(10,12,16,.72); color:#e9ecf1; }
+  .chip.warn { background:#8a5300; color:#fff; }
+  .under { display:flex; align-items:center; gap:20px; margin-top:14px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+  .key { display:inline-flex; align-items:center; gap:7px; }
+  .key i { width:16px; height:3px; border-radius:2px; display:inline-block; }
 
-  /* ---------- detection ---------- */
-  #det { display:grid; grid-template-columns:132px 1fr; gap:18px; align-items:center; }
-  #zoom { width:132px; height:132px; border-radius:10px; background:#1e1e1c; display:block; }
-  .coords { display:flex; gap:26px; align-items:baseline; }
-  .big-num { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.02em; line-height:1.1; }
-  .big-num small { display:block; font-size:11px; color:var(--mute); font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-  .big-num em { font-style:normal; font-size:14px; color:var(--mute); font-weight:600; margin-left:3px; }
-  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
-  .tag { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:#f1f1ed; color:var(--mute); }
-  .tag.ok { background:var(--go-soft); color:var(--go); } .tag.bad { background:var(--bad-soft); color:var(--bad); }
-  .tag.warn { background:var(--warn-soft); color:var(--warn); }
-  #others { margin-top:12px; display:flex; gap:6px; flex-wrap:wrap; }
-  #others button { font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:8px;
-                   border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--ink); }
-  #others button.sel { border-color:#d4a800; background:#fff8d6; }
+  /* ---------- target ---------- */
+  #det { display:grid; grid-template-columns:120px 1fr; gap:24px; align-items:center; }
+  #zoom { width:120px; height:120px; border-radius:var(--r); background:var(--view); display:block; }
+  .coords { display:flex; gap:36px; }
+  .big-num { font-size:34px; font-weight:800; letter-spacing:-.02em; line-height:1.05; color:var(--value); }
+  .big-num small { display:block; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--muted); margin-bottom:2px; }
+  .big-num em { font-style:normal; font-size:14px; font-weight:700; color:var(--muted); margin-left:4px; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+  .tag { font-size:12.5px; font-weight:700; padding:5px 10px; border-radius:6px; background:var(--surface-2); color:var(--muted); }
+  .tag.ok { background:var(--ok-bg); color:var(--ok); } .tag.bad { background:var(--stop-bg); color:var(--stop); }
+  .tag.warn { background:var(--warn-bg); color:var(--warn); }
+  #others { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; }
+  #others:empty { display:none; }
+  #others button { border:0; background:var(--surface-2); border-radius:6px; padding:0 12px; height:36px; cursor:pointer; font-weight:700; }
+  #others button.sel { background:var(--accent-soft); color:var(--accent); }
 
-  /* ---------- steps ---------- */
-  .step { display:flex; gap:12px; align-items:stretch; margin-bottom:10px; }
-  .num { flex:0 0 30px; height:30px; border-radius:50%; background:var(--accent-soft); color:var(--accent);
-         font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:9px; }
-  .step.done .num { background:var(--go-soft); color:var(--go); }
-  button.act { flex:1; font:inherit; font-weight:700; font-size:15px; text-align:left; padding:12px 14px;
-               border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--ink); }
-  button.act span { display:block; font-weight:500; font-size:12.5px; color:var(--mute); margin-top:2px; }
-  button.act:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
-  button.act.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  button.act.primary span { color:#dbe5f6; }
-  button.act.primary:hover:not(:disabled) { background:#1d4889; }
-  button.act:disabled { opacity:.4; cursor:default; }
-  label.chk { display:flex; gap:8px; align-items:center; margin:2px 0 0 42px; color:var(--mute); font-size:13px; }
-  .row { display:flex; gap:8px; }
-  .row button.act { text-align:center; }
-  button.small { font:inherit; font-size:13px; font-weight:600; padding:6px 10px; border-radius:8px;
-                 border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--mute); }
+  /* ---------- controls ---------- */
+  #b_stop { width:100%; height:52px; border:0; border-radius:var(--r); background:var(--stop); color:#fff; cursor:pointer;
+            font-weight:800; font-size:16px; letter-spacing:.04em; display:flex; align-items:center; justify-content:center; gap:10px;
+            transition:transform 120ms var(--ease), filter var(--t) var(--ease); }
+  #b_stop:hover { filter:brightness(1.06); } #b_stop:active { transform:scale(.985); }
+  #b_stop i { width:12px; height:12px; background:#fff; border-radius:2px; }
+  #stopmsg { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.45; }
+  #stopmsg.hit { color:var(--stop); font-weight:700; }
 
-  /* ---------- stop ---------- */
-  #b_stop { width:100%; font:inherit; font-size:18px; font-weight:800; letter-spacing:.05em; color:#fff;
-            background:var(--bad); border:0; border-radius:10px; padding:16px; cursor:pointer;
-            box-shadow:0 3px 0 #87150e; }
-  #b_stop:active { transform:translateY(2px); box-shadow:0 1px 0 #87150e; }
-  #stopmsg { font-size:12.5px; color:var(--mute); margin-top:10px; }
+  .step { display:grid; grid-template-columns:28px 1fr; gap:12px; align-items:center; margin-bottom:10px; }
+  .n { width:28px; height:28px; border-radius:50%; background:var(--surface-2); color:var(--muted); font-weight:800; font-size:13px;
+       display:flex; align-items:center; justify-content:center; transition:background var(--t) var(--ease), color var(--t) var(--ease); }
+  .step.done .n { background:var(--ok-bg); color:var(--ok); }
+  .act { width:100%; min-height:56px; border:0; border-radius:var(--r); background:var(--surface-2); cursor:pointer; text-align:left;
+         padding:10px 16px; font-weight:800; font-size:15px;
+         transition:background var(--t) var(--ease), color var(--t) var(--ease), opacity var(--t) var(--ease); }
+  .act b { font-weight:800; }
+  .act span { display:block; font-weight:600; font-size:12.5px; color:var(--muted); margin-top:1px; }
+  .act:hover:not(:disabled) { background:var(--accent-soft); }
+  .act.next { background:var(--accent); color:var(--on-accent); }
+  .act.next span { color:rgba(255,255,255,.8); }
+  .act.next:hover:not(:disabled) { background:var(--accent-press); }
+  .act:disabled { opacity:.38; cursor:default; }
+  label.chk { display:flex; gap:10px; align-items:center; margin:4px 0 0 40px; color:var(--muted); font-size:13px; min-height:32px; cursor:pointer; }
+  label.chk input { width:18px; height:18px; accent-color:var(--accent); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .row .act { text-align:center; min-height:48px; }
 
-  /* ---------- status + log ---------- */
-  .kv { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px 12px; font-variant-numeric:tabular-nums; }
-  .kv div span { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em; }
-  .kv div b { font-size:15px; }
-  #state { margin-top:10px; font-size:13px; }
-  #alarms div { margin-top:6px; color:var(--bad); font-size:12.5px; background:var(--bad-soft);
-                border-radius:6px; padding:5px 8px; }
-  details summary { cursor:pointer; font-size:12px; text-transform:uppercase; letter-spacing:.06em;
-                    color:var(--mute); font-weight:700; }
-  #log { font:12px/1.5 ui-monospace, Menlo, monospace; max-height:180px; overflow:auto; margin-top:10px;
-         background:#fafaf7; border:1px solid var(--line); border-radius:8px; padding:8px 10px; white-space:pre-wrap; }
-  @media (max-width: 980px) { main { grid-template-columns:1fr; } }
+  .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:12px 16px; }
+  .kv div span { display:block; font-size:11.5px; font-weight:700; letter-spacing:.08em; color:var(--muted); }
+  .kv b { font-size:18px; font-weight:800; color:var(--value); }
+  #state { margin-top:14px; font-size:13.5px; font-weight:700; display:flex; align-items:center; gap:8px; }
+  #alarms div { margin-top:8px; font-size:12.5px; font-weight:600; color:var(--stop); background:var(--stop-bg);
+                border-radius:6px; padding:6px 10px; }
+  #logwrap { display:none; } #logwrap.on { display:block; }
+  #log { font:12px/1.55 ui-monospace, "JetBrains Mono", Menlo, monospace; max-height:200px; overflow:auto; margin-top:12px;
+         background:var(--surface-2); border-radius:6px; padding:10px 12px; white-space:pre-wrap; }
+  .linkbtn { border:0; background:transparent; color:var(--accent); font-weight:700; cursor:pointer; padding:0; min-height:32px; }
+  [data-theme="dark"] .linkbtn { color:#84adff; }
+
+  @media (max-width: 1100px) { main { grid-template-columns:1fr; } :root { --gutter:24px; } }
+  @media (prefers-reduced-motion: reduce) { :root { --t:0ms; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>made-cobot · pick</h1>
-  <span id="conn"><span class="dot"></span>connecting…</span>
+  <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="app" data-i="app"></span></div>
+  <div class="state"><span class="dot" id="dot"></span><span id="conn"></span></div>
   <span class="spacer"></span>
-  <div class="mode" role="group" aria-label="Mode">
-    <button id="m_dry" class="dry on">DRY RUN</button>
-    <button id="m_live" class="live">LIVE · moves robot</button>
+  <div class="seg" role="group">
+    <button id="m_dry" class="on" data-i="dry"></button>
+    <button id="m_live" class="live" data-i="live"></button>
   </div>
+  <button class="textbtn lang" id="b_lang"><span data-l="it">IT</span> | <span data-l="en">EN</span></button>
+  <button class="textbtn" id="b_theme"></button>
 </header>
-<div id="banner">LIVE: commands move the robot. Keep a hand on Pause / E-stop.</div>
+<div id="banner"><div data-i="banner"></div></div>
 
 <main>
-  <div class="left">
-    <section class="card">
-      <h2>Camera</h2>
+  <div class="col">
+    <section class="tile">
+      <h2 class="eyebrow" data-i="sees"></h2>
       <div id="view">
-        <div id="empty"><b>No image yet</b>Press “Snap + detect”, or “Load last image”.</div>
+        <div id="empty"><b data-i="empty"></b><span data-i="emptySub"></span></div>
         <canvas id="cv"></canvas>
-        <div id="imgmeta"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" style="display:none">preview image</span></div>
-        <div id="loading">Getting the picture…</div>
+        <div id="imgmeta"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
+        <div id="loading" data-i="loading"></div>
       </div>
-      <div class="legend">
-        <span><i style="background:#3ddc84"></i>part found</span>
-        <span><i style="background:#ff5a4e"></i>outside the work area</span>
-        <span><i style="background:#ffd21f"></i>pick target</span>
-        <span>Click the image to pick somewhere else.</span>
+      <div class="under">
+        <span class="key"><i style="background:#3ddc84"></i><span data-i="kFound"></span></span>
+        <span class="key"><i style="background:#ff5a4e"></i><span data-i="kOut"></span></span>
+        <span class="key"><i style="background:#ffd21f"></i><span data-i="kTarget"></span></span>
+        <span data-i="kHint"></span>
         <span class="spacer"></span>
-        <button class="small" id="b_last">Load last image</button>
+        <button class="linkbtn" id="b_last" data-i="loadLast"></button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Detection</h2>
+    <section class="tile">
+      <h2 class="eyebrow" data-i="target"></h2>
       <div id="det">
-        <canvas id="zoom" width="264" height="264"></canvas>
+        <canvas id="zoom" width="240" height="240"></canvas>
         <div>
           <div class="coords">
             <div class="big-num"><small>X</small><span id="tx">—</span><em>mm</em></div>
             <div class="big-num"><small>Y</small><span id="ty">—</span><em>mm</em></div>
           </div>
-          <div class="tags" id="tags"><span class="tag">No target yet</span></div>
+          <div class="tags" id="tags"></div>
         </div>
       </div>
       <div id="others"></div>
     </section>
   </div>
 
-  <div class="right">
-    <section class="card">
-      <button id="b_stop">■ STOP SEQUENCE</button>
-      <div id="stopmsg">Esc or Space also work. The robot finishes its current move, then waits.
-        <b>To stop immediately: Pause on the tablet or E-stop.</b></div>
+  <div class="col">
+    <section class="tile">
+      <button id="b_stop"><i></i><span data-i="stop"></span></button>
+      <div id="stopmsg" data-i="stopNote"></div>
     </section>
 
-    <section class="card">
-      <h2>Workflow</h2>
-      <div class="step" id="s1"><div class="num">1</div>
-        <button class="act" id="b_goto">Go to snap position<span>Joint move, 20 %</span></button></div>
-      <div class="step" id="s2"><div class="num">2</div>
-        <button class="act primary" id="b_snap">Snap + detect<span>Take a picture and find the part</span></button></div>
-      <div class="step" id="s3"><div class="num">3</div>
-        <button class="act primary" id="b_pick" disabled>Pick<span id="pickSub">Detect a part first</span></button></div>
-      <label class="chk"><input type="checkbox" id="back" checked> return to snap position after the pick</label>
-      <h2 style="margin-top:18px">Gripper</h2>
+    <section class="tile">
+      <h2 class="eyebrow" data-i="steps"></h2>
+      <div class="step" id="s1"><div class="n">1</div>
+        <button class="act" id="b_goto"><b data-i="s1"></b><span data-i="s1sub"></span></button></div>
+      <div class="step" id="s2"><div class="n">2</div>
+        <button class="act" id="b_snap"><b data-i="s2"></b><span data-i="s2sub"></span></button></div>
+      <div class="step" id="s3"><div class="n">3</div>
+        <button class="act" id="b_pick" disabled><b data-i="s3"></b><span id="pickSub"></span></button></div>
+      <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
+
+      <h2 class="eyebrow" style="margin-top:24px" data-i="gripper"></h2>
       <div class="row">
-        <button class="act" id="b_open">Open</button>
-        <button class="act" id="b_close">Close</button>
+        <button class="act" id="b_open" data-i="open"></button>
+        <button class="act" id="b_close" data-i="close"></button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Robot</h2>
+    <section class="tile">
+      <h2 class="eyebrow">Robot</h2>
       <div class="kv" id="pose"></div>
       <div id="state"></div>
       <div id="alarms"></div>
-    </section>
-
-    <section class="card">
-      <details id="logbox"><summary>Log</summary><div id="log"></div></details>
+      <button class="linkbtn" id="b_log" style="margin-top:10px"></button>
+      <div id="logwrap"><div id="log"></div></div>
     </section>
   </div>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-let last = null, chosen = null, img = new Image(), shownSeq = -1, dry = true;
+
+/* ---------------- copy ---------------- */
+const COPY = {
+  en: {
+    app:"Cobot pick", dry:"Dry run", live:"Live", banner:"Live: commands move the robot. Keep a hand on Pause or the E-stop.",
+    connOk:"Robot connected", connBad:"Robot not reachable", guiDown:"GUI server stopped",
+    sees:"What it sees", empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo…",
+    previewChip:"preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
+    kFound:"Part found", kOut:"Outside the work area", kTarget:"Pick point", kHint:"Click the image to pick somewhere else.",
+    loadLast:"Load last photo", target:"Target",
+    tDetected:"Detected part", tClicked:"Chosen by hand", tIn:"In the work area", tOut:"Outside the work area: pick disabled",
+    tPreview:"Preview photo: take a real one first", tNone:"No target yet", tNoFind:"No part found. Click the part in the image.",
+    stop:"STOP SEQUENCE", stopNote:"Esc or Space also work. The robot finishes its current move, then waits. To stop at once: Pause on the tablet or the E-stop.",
+    stopped:"Sequence stopped. The current move finishes. To stop at once: Pause or E-stop.",
+    steps:"Steps", s1:"Go to photo position", s1sub:"Joint move, 20 %", s2:"Take photo", s2sub:"Finds the part",
+    s3:"Pick", pFirst:"Take a photo first", pAt:(x, y) => `at X ${x}, Y ${y} mm`, pOut:"Target outside the work area",
+    back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
+    idle:"Idle, ready", running:"Running:", waiting:"Waiting for PC_SERVER. Is it running on the tablet?",
+    showLog:"Show log", hideLog:"Hide log", themeDark:"Dark", themeLight:"Light",
+    busy:{ "snap":"taking photo", "pick":"picking", "go to snap":"going to photo position", "image":"loading photo", "open":"opening gripper", "close":"closing gripper" },
+    confirmLive:"Live mode: commands will MOVE THE ROBOT.\n\n• PC_SERVER running on the tablet\n• area clear\n• your hand on Pause or the E-stop\n\nSwitch to live?",
+    confirmPick:(x, y, dry) => `Pick at X ${x}, Y ${y} mm?` + (dry ? "\n\n(Dry run: nothing moves.)" : "\n\nThe robot will move."),
+  },
+  it: {
+    app:"Presa cobot", dry:"Prova", live:"Reale", banner:"Reale: i comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
+    connOk:"Robot connesso", connBad:"Robot non raggiungibile", guiDown:"Server GUI fermo",
+    sees:"Cosa vede", empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto…",
+    previewChip:"foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
+    kFound:"Pezzo trovato", kOut:"Fuori dall'area di lavoro", kTarget:"Punto di presa", kHint:"Clicca sull'immagine per prendere in un altro punto.",
+    loadLast:"Carica l'ultima foto", target:"Obiettivo",
+    tDetected:"Pezzo rilevato", tClicked:"Scelto a mano", tIn:"Nell'area di lavoro", tOut:"Fuori dall'area: presa disattivata",
+    tPreview:"Foto di anteprima: scattane prima una vera", tNone:"Nessun obiettivo", tNoFind:"Nessun pezzo trovato. Clicca sul pezzo nell'immagine.",
+    stop:"FERMA LA SEQUENZA", stopNote:"Anche Esc o Spazio. Il robot finisce il movimento in corso e poi si ferma. Per fermarlo subito: Pausa sul tablet o arresto di emergenza.",
+    stopped:"Sequenza fermata. Il movimento in corso termina. Per fermarlo subito: Pausa o arresto di emergenza.",
+    steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti, 20 %", s2:"Scatta la foto", s2sub:"Trova il pezzo",
+    s3:"Prendi", pFirst:"Prima scatta una foto", pAt:(x, y) => `in X ${x}, Y ${y} mm`, pOut:"Obiettivo fuori dall'area",
+    back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
+    idle:"Fermo, pronto", running:"In corso:", waiting:"In attesa di PC_SERVER. È avviato sul tablet?",
+    showLog:"Mostra log", hideLog:"Nascondi log", themeDark:"Scuro", themeLight:"Chiaro",
+    busy:{ "snap":"scatto della foto", "pick":"presa", "go to snap":"verso la posizione foto", "image":"carico la foto", "open":"apro la pinza", "close":"chiudo la pinza" },
+    confirmLive:"Modalità reale: i comandi MUOVONO IL ROBOT.\n\n• PC_SERVER avviato sul tablet\n• area libera\n• una mano su Pausa o sull'arresto di emergenza\n\nPassare a reale?",
+    confirmPick:(x, y, dry) => `Prendere in X ${x}, Y ${y} mm?` + (dry ? "\n\n(Prova: non si muove nulla.)" : "\n\nIl robot si muoverà."),
+  },
+};
+const QS = new URLSearchParams(location.search);   // ?lang=it&theme=dark also work
+let lang = QS.get("lang") || localStorage.getItem("lang") || "en";
+let theme = QS.get("theme") || localStorage.getItem("theme") || "light";
+const t = k => COPY[lang][k];
+
+/* ---------------- state ---------------- */
+let last = null, chosen = null, img = new Image(), shownSeq = -1, dry = true, busy = null, stoppedMsg = false;
+
+function applyCopy() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
+  document.querySelectorAll("#b_lang span").forEach(s => s.classList.toggle("on", s.dataset.l === lang));
+  $("b_theme").innerHTML = `<b>${theme === "light" ? t("themeDark") : t("themeLight")}</b>`;
+  $("b_log").textContent = $("logwrap").classList.contains("on") ? t("hideLog") : t("showLog");
+  if (stoppedMsg) $("stopmsg").textContent = t("stopped");
+  if (last) draw(); else showTarget();
+  refreshStatus();
+}
+function applyTheme() { document.documentElement.dataset.theme = theme; setLogo(); if (last) drawZoom(); }
+function setLogo() {   // uses gui/logo-made.svg and gui/logo-made-dark.svg if present, otherwise the wordmark
+  const src = theme === "dark" ? "/logo-made-dark.svg" : "/logo-made.svg";
+  const probe = new Image();
+  probe.onload = () => { $("brand").innerHTML = `<img src="${src}" alt="MADE"><span class="app" data-i="app">${t("app")}</span>`; };
+  probe.src = src;
+}
+$("b_lang").onclick = () => { lang = lang === "en" ? "it" : "en"; localStorage.setItem("lang", lang); applyCopy(); };
+$("b_theme").onclick = () => { theme = theme === "light" ? "dark" : "light"; localStorage.setItem("theme", theme); applyTheme(); applyCopy(); };
+$("b_log").onclick = () => { $("logwrap").classList.toggle("on"); applyCopy(); };
 
 async function post(path, body = {}) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
   const j = await r.json();
   if (!j.ok && j.error) alert(j.error);
   return j;
@@ -219,29 +319,36 @@ function setMode(isDry) {
   document.body.classList.toggle("live", !isDry);
 }
 
+function nextStep() {   // only the recommended next action gets the accent colour
+  ["b_goto", "b_snap", "b_pick"].forEach(id => $(id).classList.remove("next"));
+  if (chosen && chosen.in_box && !(last && last.preview)) $("b_pick").classList.add("next");
+  else $("b_snap").classList.add("next");
+}
+
 async function refreshStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
-    $("conn").innerHTML = `<span class="dot ${s.connected ? "ok" : "bad"}"></span>` +
-      (s.connected ? "robot connected" : "robot not reachable");
+    $("dot").className = "dot " + (s.connected ? "ok" : "bad");
+    $("conn").textContent = s.connected ? t("connOk") : t("connBad");
     setMode(s.dry_run);
-    const busy = !!s.busy;
-    ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = busy);
-    $("b_pick").disabled = busy || !chosen || !chosen.in_box;
-    $("loading").style.display = busy && (s.busy === "snap" || s.busy === "image") ? "flex" : "none";
+    busy = s.busy;
+    ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
+    $("b_pick").disabled = !!busy || !chosen || !chosen.in_box;
+    $("loading").classList.toggle("on", busy === "snap" || busy === "image");
     const p = s.pose;
-    $("pose").innerHTML = p ? ["X","Y","Z","W","P","R"].map(k => `<div><span>${k}</span><b>${p[k].toFixed(1)}</b></div>`).join("") : "";
-    $("state").innerHTML = !s.connected ? `<span style="color:var(--bad)">${s.error || "not reachable"}</span>`
-      : busy ? `<b style="color:var(--accent)">Running: ${s.busy}</b>`
-      : s.cmd_reg === 0 ? `<span style="color:var(--go)">● Idle, ready</span>`
-      : `<span style="color:var(--warn)">R[31]=${s.cmd_reg}: waiting for PC_SERVER (is it running?)</span>`;
+    $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${p[k].toFixed(1)}</b></div>`).join("") : "";
+    const st = $("state");
+    if (!s.connected) st.innerHTML = `<span class="dot bad"></span><span style="color:var(--stop)">${t("connBad")}</span>`;
+    else if (busy) st.innerHTML = `<span class="dot" style="background:var(--accent)"></span><span>${t("running")} ${(t("busy")[busy] || busy)}</span>`;
+    else if (s.cmd_reg === 0) st.innerHTML = `<span class="dot ok"></span><span style="color:var(--ok)">${t("idle")}</span>`;
+    else st.innerHTML = `<span class="dot" style="background:var(--warn)"></span><span style="color:var(--warn)">${t("waiting")}</span>`;
     $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
     const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
     lg.textContent = (s.log || []).join("\n");
     if (atEnd) lg.scrollTop = lg.scrollHeight;
     if (s.img_seq && s.img_seq !== shownSeq) { shownSeq = s.img_seq; loadLast(); }
   } catch (e) {
-    $("conn").innerHTML = `<span class="dot bad"></span>GUI server stopped`;
+    $("dot").className = "dot bad"; $("conn").textContent = t("guiDown");
   }
 }
 
@@ -254,160 +361,171 @@ async function loadLast() {
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
 
-// Image -> canvas transform (image letterboxed inside the view, drawn at device resolution).
+/* ---------------- drawing ---------------- */
 let T = null;
 function fit() {
   const cv = $("cv"), box = $("view").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(box.width * dpr); cv.height = Math.round(box.height * dpr);
   const k = Math.min(cv.width / last.w, cv.height / last.h);
-  T = {k, ox: (cv.width - last.w * k) / 2, oy: (cv.height - last.h * k) / 2, dpr};
+  T = {k, ox:(cv.width - last.w * k) / 2, oy:(cv.height - last.h * k) / 2, dpr};
 }
 const P = (u, v) => [T.ox + u * T.k, T.oy + v * T.k];
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 function rrect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-function brackets(ctx, x, y, w, h, color, d) {
-  const L = Math.min(w, h) * 0.28;
-  ctx.save();
-  ctx.fillStyle = color + "12"; ctx.fillRect(x, y, w, h);          // faint fill
-  ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 5 * d;        // dark halo for contrast
+function brackets(ctx, b, color, d) {
+  const L = Math.min(b.w, b.h) * 0.26;
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
   for (const pass of [0, 1]) {
-    if (pass) { ctx.strokeStyle = color; ctx.lineWidth = 2.5 * d; }
-    ctx.lineCap = "round"; ctx.beginPath();
-    ctx.moveTo(x, y + L); ctx.lineTo(x, y); ctx.lineTo(x + L, y);
-    ctx.moveTo(x + w - L, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + L);
-    ctx.moveTo(x + w, y + h - L); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - L, y + h);
-    ctx.moveTo(x + L, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - L);
+    ctx.strokeStyle = pass ? color : "rgba(0,0,0,.5)"; ctx.lineWidth = (pass ? 2.25 : 5) * d;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y + L); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x + L, b.y);
+    ctx.moveTo(b.x + b.w - L, b.y); ctx.lineTo(b.x + b.w, b.y); ctx.lineTo(b.x + b.w, b.y + L);
+    ctx.moveTo(b.x + b.w, b.y + b.h - L); ctx.lineTo(b.x + b.w, b.y + b.h); ctx.lineTo(b.x + b.w - L, b.y + b.h);
+    ctx.moveTo(b.x + L, b.y + b.h); ctx.lineTo(b.x, b.y + b.h); ctx.lineTo(b.x, b.y + b.h - L);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function label(ctx, x, y, text, color, d) {
-  ctx.save();
-  ctx.font = `600 ${12 * d}px -apple-system, system-ui, sans-serif`;
-  const w = ctx.measureText(text).width + 16 * d, h = 22 * d;
-  let lx = Math.max(4 * d, Math.min(x, ctx.canvas.width - w - 4 * d)), ly = y - h - 6 * d;
-  if (ly < 4 * d) ly = y + 6 * d;
-  ctx.fillStyle = "rgba(18,18,16,.82)"; rrect(ctx, lx, ly, w, h, 6 * d); ctx.fill();
-  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(lx + 9 * d, ly + h / 2, 3 * d, 0, 7); ctx.fill();
-  ctx.fillStyle = "#f2f2ee"; ctx.textBaseline = "middle"; ctx.fillText(text, lx + 16 * d, ly + h / 2 + .5);
-  ctx.restore();
+// Labels sit beside the part, joined by a leader line; each takes the first free slot, so they never collide.
+function placeLabels(ctx, items, d) {
+  const placed = [], W = ctx.canvas.width, H = ctx.canvas.height, gap = 22 * d, pad = 8 * d;
+  ctx.font = `700 ${12.5 * d}px Manrope, system-ui, sans-serif`;
+  for (const it of items) {
+    const w = ctx.measureText(it.text).width + 30 * d, h = 26 * d, b = it.box;
+    const cands = [
+      {x:b.x + b.w + gap, y:b.y - h - gap * .4, ax:b.x + b.w, ay:b.y},
+      {x:b.x - w - gap, y:b.y - h - gap * .4, ax:b.x, ay:b.y},
+      {x:b.x + b.w + gap, y:b.y + b.h + gap * .4, ax:b.x + b.w, ay:b.y + b.h},
+      {x:b.x - w - gap, y:b.y + b.h + gap * .4, ax:b.x, ay:b.y + b.h},
+      {x:b.x + b.w / 2 - w / 2, y:b.y - h - gap, ax:b.x + b.w / 2, ay:b.y},
+      {x:b.x + b.w / 2 - w / 2, y:b.y + b.h + gap, ax:b.x + b.w / 2, ay:b.y + b.h},
+    ];
+    let c = cands.find(c => {
+      const r = {x:c.x, y:c.y, w, h};
+      return r.x >= pad && r.y >= pad && r.x + w <= W - pad && r.y + h <= H - pad &&
+             !placed.some(p => overlap(p, r)) && !items.some(o => overlap(o.box, r));
+    }) || cands[0];
+    c = {...c, x:Math.max(pad, Math.min(c.x, W - w - pad)), y:Math.max(pad, Math.min(c.y, H - h - pad))};
+    placed.push({x:c.x, y:c.y, w, h});
+    const lx = Math.max(c.x, Math.min(c.ax, c.x + w)), ly = Math.max(c.y, Math.min(c.ay, c.y + h));
+    ctx.save(); ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3.5 * d;
+    ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(lx, ly); ctx.stroke();
+    ctx.strokeStyle = it.color; ctx.lineWidth = 1.5 * d;
+    ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(lx, ly); ctx.stroke();
+    ctx.fillStyle = "rgba(14,17,22,.88)"; rrect(ctx, c.x, c.y, w, h, 6 * d); ctx.fill();
+    ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(c.x + 12 * d, c.y + h / 2, 3.5 * d, 0, 7); ctx.fill();
+    ctx.fillStyle = "#eef0f3"; ctx.textBaseline = "middle"; ctx.fillText(it.text, c.x + 22 * d, c.y + h / 2 + .5 * d);
+    ctx.restore();
+  }
 }
 
-function reticle(ctx, cx, cy, d) {
-  const r = 11 * d, g = 5 * d, L = 22 * d;
+function reticle(ctx, cx, cy, d, s = 1) {
+  const r = 11 * d * s, g = 5 * d * s, L = 24 * d * s;
   ctx.save(); ctx.lineCap = "round";
   for (const pass of [0, 1]) {
-    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.6)"; ctx.lineWidth = (pass ? 2 : 4.5) * d;
+    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.55)"; ctx.lineWidth = (pass ? 2 : 4.5) * d * s;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
     ctx.moveTo(cx - L, cy); ctx.lineTo(cx - r - g, cy); ctx.moveTo(cx + r + g, cy); ctx.lineTo(cx + L, cy);
     ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy - r - g); ctx.moveTo(cx, cy + r + g); ctx.lineTo(cx, cy + L);
     ctx.stroke();
   }
-  ctx.fillStyle = "#ffd21f"; ctx.beginPath(); ctx.arc(cx, cy, 2.2 * d, 0, 7); ctx.fill();
+  ctx.fillStyle = "#ffd21f"; ctx.beginPath(); ctx.arc(cx, cy, 2.2 * d * s, 0, 7); ctx.fill();
   ctx.restore();
 }
 
 function draw() {
   if (!last) return;
   const cv = $("cv"), ctx = cv.getContext("2d");
-  $("empty").style.display = "none"; cv.style.display = "block";
+  $("empty").style.display = "none"; cv.classList.add("shown");
   fit();
-  const d = T.dpr, sImg = img.width / last.w;           // jpg is a thumbnail of the full image
+  const d = T.dpr;
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
-  if (chosen) {                                          // dim everything but the target area
-    ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(T.ox, T.oy, last.w * T.k, last.h * T.k);
-  }
-  last.dets.forEach((det, i) => {
-    const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by), w = bw * T.k, h = bh * T.k;
-    const color = det.in_box ? "#3ddc84" : "#ff5a4e";
-    if (chosen) { ctx.save(); ctx.drawImage(img, bx * sImg, by * sImg, bw * sImg, bh * sImg, x, y, w, h); ctx.restore(); }
-    brackets(ctx, x, y, w, h, color, d);
-    label(ctx, x, y, `#${i + 1}  ${det.x.toFixed(0)}, ${det.y.toFixed(0)}`, color, d);
+  const items = last.dets.map((det, i) => {
+    const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by);
+    return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? "#3ddc84" : "#ff5a4e",
+            text:`#${i + 1}   ${det.x.toFixed(0)}, ${det.y.toFixed(0)} mm`};
   });
+  items.forEach(it => brackets(ctx, it.box, it.color, d));
   if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
-  $("imgmeta").style.display = "flex";
+  placeLabels(ctx, items, d);
+  $("imgmeta").classList.add("on");
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
-  $("m_count").textContent = `${last.dets.length} part${last.dets.length === 1 ? "" : "s"} found`;
+  $("m_count").textContent = t("parts")(last.dets.length);
   $("m_prev").style.display = last.preview ? "" : "none";
   drawZoom(); showTarget();
 }
 
 function drawZoom() {
   const z = $("zoom"), ctx = z.getContext("2d");
-  ctx.fillStyle = "#1e1e1c"; ctx.fillRect(0, 0, z.width, z.height);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--view").trim() || "#0e1116";
+  ctx.fillRect(0, 0, z.width, z.height);
   if (!chosen || !last) return;
-  const sImg = img.width / last.w, half = 90;              // 180 px of the full image around the target
+  const sImg = img.width / last.w, half = chosen.box ? Math.max(chosen.box[2], chosen.box[3]) * 0.75 : 160;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, (chosen.u - half) * sImg, (chosen.v - half) * sImg, 2 * half * sImg, 2 * half * sImg, 0, 0, z.width, z.height);
-  const c = z.width / 2;
-  ctx.save(); ctx.lineCap = "round";
-  for (const pass of [0, 1]) {
-    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.6)"; ctx.lineWidth = pass ? 3 : 7;
-    ctx.beginPath(); ctx.arc(c, c, 18, 0, 7);
-    ctx.moveTo(c - 44, c); ctx.lineTo(c - 26, c); ctx.moveTo(c + 26, c); ctx.lineTo(c + 44, c);
-    ctx.moveTo(c, c - 44); ctx.lineTo(c, c - 26); ctx.moveTo(c, c + 26); ctx.lineTo(c, c + 44); ctx.stroke();
-  }
-  ctx.restore();
+  reticle(ctx, z.width / 2, z.height / 2, 1, 1.6);
 }
 
 function showTarget() {
   const tags = [];
   if (!chosen) {
     $("tx").textContent = "—"; $("ty").textContent = "—";
-    tags.push(`<span class="tag">${last ? "No part found: click the part in the image" : "No target yet"}</span>`);
-    $("pickSub").textContent = "Detect a part first";
+    tags.push(`<span class="tag">${last ? t("tNoFind") : t("tNone")}</span>`);
+    $("pickSub").textContent = t("pFirst");
   } else {
     $("tx").textContent = chosen.x.toFixed(1); $("ty").textContent = chosen.y.toFixed(1);
-    tags.push(chosen.manual ? `<span class="tag">Clicked point</span>` : `<span class="tag ok">Detected part</span>`);
-    tags.push(chosen.in_box ? `<span class="tag ok">In work area</span>` : `<span class="tag bad">Outside work area: pick disabled</span>`);
-    if (last.preview) tags.push(`<span class="tag warn">Preview image: take a real snap first</span>`);
-    $("pickSub").textContent = chosen.in_box ? `at X ${chosen.x.toFixed(0)}, Y ${chosen.y.toFixed(0)} mm` : "target outside the work area";
+    tags.push(chosen.manual ? `<span class="tag">${t("tClicked")}</span>` : `<span class="tag ok">${t("tDetected")}</span>`);
+    tags.push(chosen.in_box ? `<span class="tag ok">${t("tIn")}</span>` : `<span class="tag bad">${t("tOut")}</span>`);
+    if (last.preview) tags.push(`<span class="tag warn">${t("tPreview")}</span>`);
+    $("pickSub").textContent = chosen.in_box ? t("pAt")(chosen.x.toFixed(0), chosen.y.toFixed(0)) : t("pOut");
   }
   $("tags").innerHTML = tags.join("");
   const dets = last ? last.dets : [];
   $("others").innerHTML = dets.length > 1 ? dets.map((dd, i) =>
-    `<button data-i="${i}" class="${chosen === dd ? "sel" : ""}">#${i + 1} · ${dd.x.toFixed(0)}, ${dd.y.toFixed(0)}</button>`).join("") : "";
-  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.i]; draw(); refreshStatus(); });
+    `<button data-n="${i}" class="${chosen === dd ? "sel" : ""}">#${i + 1} · ${dd.x.toFixed(0)}, ${dd.y.toFixed(0)}</button>`).join("") : "";
+  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.n]; draw(); refreshStatus(); });
+  nextStep();
 }
 window.addEventListener("resize", () => { if (last) draw(); });
 
+/* ---------------- actions ---------------- */
 $("cv").addEventListener("click", async ev => {
   if (!last || !T) return;
   const r = ev.target.getBoundingClientRect();
   const u = ((ev.clientX - r.left) * T.dpr - T.ox) / T.k, v = ((ev.clientY - r.top) * T.dpr - T.oy) / T.k;
   if (u < 0 || v < 0 || u > last.w || v > last.h) return;
   const j = await post("/api/to_robot", {u, v});
-  if (j.ok) { chosen = {u, v, x: j.x, y: j.y, in_box: j.in_box, manual: true}; draw(); refreshStatus(); }
+  if (j.ok) { chosen = {u, v, x:j.x, y:j.y, in_box:j.in_box, manual:true}; draw(); refreshStatus(); }
 });
 
 $("m_live").onclick = async () => {
-  if (!dry) return;
-  if (!confirm("LIVE mode: commands will MOVE THE ROBOT.\n\n• PC_SERVER running on the tablet\n• area clear\n• your hand on Pause / E-stop\n\nSwitch to LIVE?")) return;
-  await post("/api/dry_run", {on: false}); refreshStatus();
+  if (!dry || !confirm(t("confirmLive"))) return;
+  await post("/api/dry_run", {on:false}); refreshStatus();
 };
-$("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on: true}); refreshStatus(); } };
-
+$("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on:true}); refreshStatus(); } };
 $("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("s1").classList.add("done"); refreshStatus(); });
 $("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 $("b_pick").onclick = () => {
-  if (!chosen) return;
-  if (!confirm(`Pick at X ${chosen.x.toFixed(1)}, Y ${chosen.y.toFixed(1)} mm?` + (dry ? "\n\n(DRY RUN: nothing will move)" : "\n\nThe robot will MOVE."))) return;
-  post("/api/pick", {x: chosen.x, y: chosen.y, back: $("back").checked}).then(refreshStatus);
+  if (!chosen || !confirm(t("confirmPick")(chosen.x.toFixed(1), chosen.y.toFixed(1), dry))) return;
+  post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) $("s3").classList.add("done"); refreshStatus(); });
 };
 
 async function stopSeq() {
-  await fetch("/api/stop", {method: "POST", body: "{}"}).catch(() => null);
-  $("stopmsg").innerHTML = "<b style='color:var(--bad)'>Sequence stopped: no more commands. The current move finishes. To stop now: Pause on the tablet or E-stop.</b>";
+  await fetch("/api/stop", {method:"POST", body:"{}"}).catch(() => null);
+  stoppedMsg = true;
+  $("stopmsg").textContent = t("stopped"); $("stopmsg").classList.add("hit");
   refreshStatus();
 }
 $("b_stop").onclick = stopSeq;
@@ -415,7 +533,8 @@ document.addEventListener("keydown", ev => {
   if (ev.target.tagName === "INPUT") return;
   if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); }
 });
-refreshStatus(); setInterval(refreshStatus, 1000);
+
+applyTheme(); applyCopy(); setInterval(refreshStatus, 1000);
 </script>
 </body>
 </html>

@@ -26,7 +26,9 @@ import fanuc_cmd  # noqa: E402
 from calib import Calib  # noqa: E402
 from detect import Detector  # noqa: E402
 
-PAGE = (Path(__file__).resolve().parent / "index.html").read_bytes()
+GUI = Path(__file__).resolve().parent
+PAGE = (GUI / "index.html").read_bytes()
+STATIC = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png"}
 SNAPS = ROOT / "data" / "snaps"
 CAL_W = 1272  # width of the images the calibration was made on
 
@@ -189,12 +191,17 @@ def serve(app, port):
             self.wfile.write(data)
 
         def do_GET(self):
+            self.path = self.path.split("?")[0]
             if self.path in ("/", "/index.html"):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if self.path == "/api/status":
                 return self._send(200, app.status())
             if self.path == "/api/last":
                 return self._send(200, app.last or {})
+            # static files: fonts/ and logos only, no path traversal
+            p = (GUI / self.path.lstrip("/")).resolve()
+            if p.suffix in STATIC and p.is_file() and GUI in p.parents:
+                return self._send(200, p.read_bytes(), STATIC[p.suffix])
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
