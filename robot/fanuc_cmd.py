@@ -152,17 +152,18 @@ class Commander:
         world = txt.split("CURRENT WORLD")[1]
         pose = [float(re.search(k + r":\s*(-?[\d.]+)", world).group(1)) for k in "XYZWPR"]
         cfg = re.search(r"CFG:\s*[^,]*,\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)", world)
-        return pose, (int(cfg.group(3)) if cfg else 0)
+        return pose, ([int(cfg.group(i)) for i in (1, 2, 3)] if cfg else [0, 0, 0])
 
     def goto_snap(self):
         """Joint move to the photo pose. Safe from anywhere: first a straight lift if the
         gripper is near the table, and refuse if J6 is on another turn (it would hit
         its limit, MOTN-017)."""
         if not self.dry_run:
-            pose, turn6 = self.current()
-            if turn6 != 0:
-                raise RuntimeError(f"J6 is on turn {turn6}: jog J6 (JOINT mode) back between "
-                                   "-180 and +180 deg, then try again.")
+            pose, turns = self.current()
+            bad = [f"J{j} (turn {t})" for j, t in zip((4, 5, 6), turns) if t != 0]
+            if bad:
+                raise RuntimeError(", ".join(bad) + ": jog it (JOINT mode) back between -180 and "
+                                   "+180 deg, then try again. Otherwise the move hits a limit (MOTN-017).")
             if pose[2] < self.cfg.get("safe_z", 200):
                 self.send(LINEAR, pose[:2] + [float(self.cfg.get("safe_z", 200))] + pose[3:])
         self.send(JOINT, self.cfg["snap_pose"])

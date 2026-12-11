@@ -16,7 +16,7 @@ pick_wpr: [-177.51, 0.53, -71.35]   # gripper vertical, taught in PHYSICAI P[5]
 pick_z: -113.0                      # tool point height when gripping (PHYSICAI P[5])
 approach_mm: 60                     # stop this far above the part before going down
 # Every move target must be inside this box (World, mm), or it is refused.
-work_x: [-270, 370]   # widened 2026-12-11: area touched by the user (corners)
+work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
 work_y: [-860, -400]
 work_z: [-115, 820]   # raised 2026-12-11 for the high snap pose
 cmd_timeout_s: 60
