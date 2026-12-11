@@ -467,7 +467,7 @@ async function loadLast() {
   const j = await (await fetch("/api/last")).json();
   if (!j.jpg) return;
   last = j;
-  chosen = j.dets && j.dets.length ? j.dets[0] : null;
+  chosen = j.dets && j.dets.length ? (j.dets.find(d => d.in_box) || null) : null;   // never default to a target outside the work area
   img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
