@@ -49,19 +49,33 @@
   /* ---------- camera ---------- */
   #view { position:relative; display:flex; align-items:center; justify-content:center;
           background:#1e1e1c; border-radius:10px; height:46vh; min-height:280px; overflow:hidden; }
-  #cv { display:none; height:100%; max-width:100%; object-fit:contain; cursor:crosshair; }
+  #cv { display:none; position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
+  #imgmeta { position:absolute; left:12px; bottom:12px; display:none; gap:8px; }
+  .chip { font-size:12px; font-weight:600; padding:4px 9px; border-radius:999px; background:rgba(20,20,18,.72);
+          color:#eee; backdrop-filter:blur(4px); }
+  .chip.warn { background:rgba(154,90,0,.9); color:#fff; }
   #empty { color:#9a9a94; text-align:center; padding:20px; }
   #empty b { color:#d8d8d2; display:block; font-size:16px; margin-bottom:4px; }
   #loading { display:none; position:absolute; inset:0; background:rgba(20,20,18,.55); color:#fff;
              align-items:center; justify-content:center; font-weight:600; }
   .legend { display:flex; gap:16px; font-size:13px; color:var(--mute); margin-top:10px; flex-wrap:wrap; align-items:center; }
-  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:3px; }
 
-  /* ---------- target ---------- */
-  #target { display:flex; align-items:center; gap:22px; flex-wrap:wrap; }
-  .big-num { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
-  .big-num small { font-size:13px; color:var(--mute); font-weight:600; margin-right:4px; }
-  #targetNote { color:var(--mute); font-size:13px; }
+  /* ---------- detection ---------- */
+  #det { display:grid; grid-template-columns:132px 1fr; gap:18px; align-items:center; }
+  #zoom { width:132px; height:132px; border-radius:10px; background:#1e1e1c; display:block; }
+  .coords { display:flex; gap:26px; align-items:baseline; }
+  .big-num { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.02em; line-height:1.1; }
+  .big-num small { display:block; font-size:11px; color:var(--mute); font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+  .big-num em { font-style:normal; font-size:14px; color:var(--mute); font-weight:600; margin-left:3px; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .tag { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:#f1f1ed; color:var(--mute); }
+  .tag.ok { background:var(--go-soft); color:var(--go); } .tag.bad { background:var(--bad-soft); color:var(--bad); }
+  .tag.warn { background:var(--warn-soft); color:var(--warn); }
+  #others { margin-top:12px; display:flex; gap:6px; flex-wrap:wrap; }
+  #others button { font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:8px;
+                   border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--ink); }
+  #others button.sel { border-color:#d4a800; background:#fff8d6; }
 
   /* ---------- steps ---------- */
   .step { display:flex; gap:12px; align-items:stretch; margin-bottom:10px; }
@@ -122,25 +136,32 @@
       <div id="view">
         <div id="empty"><b>No image yet</b>Press “Snap + detect”, or “Load last image”.</div>
         <canvas id="cv"></canvas>
+        <div id="imgmeta"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" style="display:none">preview image</span></div>
         <div id="loading">Getting the picture…</div>
       </div>
       <div class="legend">
-        <span><i style="background:#2ecc71"></i>part found</span>
-        <span><i style="background:#e74c3c"></i>outside the work area</span>
-        <span><i style="background:#ffd200"></i>pick target</span>
-        <span>Click on the image to choose another target.</span>
+        <span><i style="background:#3ddc84"></i>part found</span>
+        <span><i style="background:#ff5a4e"></i>outside the work area</span>
+        <span><i style="background:#ffd21f"></i>pick target</span>
+        <span>Click the image to pick somewhere else.</span>
         <span class="spacer"></span>
         <button class="small" id="b_last">Load last image</button>
       </div>
     </section>
 
     <section class="card">
-      <h2>Target</h2>
-      <div id="target">
-        <div class="big-num"><small>X</small><span id="tx">—</span></div>
-        <div class="big-num"><small>Y</small><span id="ty">—</span></div>
-        <div id="targetNote">No target yet.</div>
+      <h2>Detection</h2>
+      <div id="det">
+        <canvas id="zoom" width="264" height="264"></canvas>
+        <div>
+          <div class="coords">
+            <div class="big-num"><small>X</small><span id="tx">—</span><em>mm</em></div>
+            <div class="big-num"><small>Y</small><span id="ty">—</span><em>mm</em></div>
+          </div>
+          <div class="tags" id="tags"><span class="tag">No target yet</span></div>
+        </div>
       </div>
+      <div id="others"></div>
     </section>
   </div>
 
@@ -233,46 +254,135 @@ async function loadLast() {
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
 
+// Image -> canvas transform (image letterboxed inside the view, drawn at device resolution).
+let T = null;
+function fit() {
+  const cv = $("cv"), box = $("view").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(box.width * dpr); cv.height = Math.round(box.height * dpr);
+  const k = Math.min(cv.width / last.w, cv.height / last.h);
+  T = {k, ox: (cv.width - last.w * k) / 2, oy: (cv.height - last.h * k) / 2, dpr};
+}
+const P = (u, v) => [T.ox + u * T.k, T.oy + v * T.k];
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function brackets(ctx, x, y, w, h, color, d) {
+  const L = Math.min(w, h) * 0.28;
+  ctx.save();
+  ctx.fillStyle = color + "12"; ctx.fillRect(x, y, w, h);          // faint fill
+  ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 5 * d;        // dark halo for contrast
+  for (const pass of [0, 1]) {
+    if (pass) { ctx.strokeStyle = color; ctx.lineWidth = 2.5 * d; }
+    ctx.lineCap = "round"; ctx.beginPath();
+    ctx.moveTo(x, y + L); ctx.lineTo(x, y); ctx.lineTo(x + L, y);
+    ctx.moveTo(x + w - L, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + L);
+    ctx.moveTo(x + w, y + h - L); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - L, y + h);
+    ctx.moveTo(x + L, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - L);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function label(ctx, x, y, text, color, d) {
+  ctx.save();
+  ctx.font = `600 ${12 * d}px -apple-system, system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 16 * d, h = 22 * d;
+  let lx = Math.max(4 * d, Math.min(x, ctx.canvas.width - w - 4 * d)), ly = y - h - 6 * d;
+  if (ly < 4 * d) ly = y + 6 * d;
+  ctx.fillStyle = "rgba(18,18,16,.82)"; rrect(ctx, lx, ly, w, h, 6 * d); ctx.fill();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(lx + 9 * d, ly + h / 2, 3 * d, 0, 7); ctx.fill();
+  ctx.fillStyle = "#f2f2ee"; ctx.textBaseline = "middle"; ctx.fillText(text, lx + 16 * d, ly + h / 2 + .5);
+  ctx.restore();
+}
+
+function reticle(ctx, cx, cy, d) {
+  const r = 11 * d, g = 5 * d, L = 22 * d;
+  ctx.save(); ctx.lineCap = "round";
+  for (const pass of [0, 1]) {
+    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.6)"; ctx.lineWidth = (pass ? 2 : 4.5) * d;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
+    ctx.moveTo(cx - L, cy); ctx.lineTo(cx - r - g, cy); ctx.moveTo(cx + r + g, cy); ctx.lineTo(cx + L, cy);
+    ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy - r - g); ctx.moveTo(cx, cy + r + g); ctx.lineTo(cx, cy + L);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#ffd21f"; ctx.beginPath(); ctx.arc(cx, cy, 2.2 * d, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
 function draw() {
+  if (!last) return;
   const cv = $("cv"), ctx = cv.getContext("2d");
   $("empty").style.display = "none"; cv.style.display = "block";
-  cv.width = img.width; cv.height = img.height;
-  ctx.drawImage(img, 0, 0);
-  const s = img.width / last.w;
-  ctx.lineWidth = 3;
-  for (const d of last.dets) {
-    const [x, y, w, h] = d.box;
-    ctx.strokeStyle = d.in_box ? "#2ecc71" : "#e74c3c";
-    ctx.strokeRect(x * s, y * s, w * s, h * s);
+  fit();
+  const d = T.dpr, sImg = img.width / last.w;           // jpg is a thumbnail of the full image
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
+  if (chosen) {                                          // dim everything but the target area
+    ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(T.ox, T.oy, last.w * T.k, last.h * T.k);
   }
-  if (chosen) {
-    const cx = chosen.u * s, cy = chosen.v * s;
-    ctx.strokeStyle = "#ffd200"; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(cx - 18, cy); ctx.lineTo(cx + 18, cy); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy + 18); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 7); ctx.stroke();
+  last.dets.forEach((det, i) => {
+    const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by), w = bw * T.k, h = bh * T.k;
+    const color = det.in_box ? "#3ddc84" : "#ff5a4e";
+    if (chosen) { ctx.save(); ctx.drawImage(img, bx * sImg, by * sImg, bw * sImg, bh * sImg, x, y, w, h); ctx.restore(); }
+    brackets(ctx, x, y, w, h, color, d);
+    label(ctx, x, y, `#${i + 1}  ${det.x.toFixed(0)}, ${det.y.toFixed(0)}`, color, d);
+  });
+  if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
+  $("imgmeta").style.display = "flex";
+  $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
+  $("m_count").textContent = `${last.dets.length} part${last.dets.length === 1 ? "" : "s"} found`;
+  $("m_prev").style.display = last.preview ? "" : "none";
+  drawZoom(); showTarget();
+}
+
+function drawZoom() {
+  const z = $("zoom"), ctx = z.getContext("2d");
+  ctx.fillStyle = "#1e1e1c"; ctx.fillRect(0, 0, z.width, z.height);
+  if (!chosen || !last) return;
+  const sImg = img.width / last.w, half = 90;              // 180 px of the full image around the target
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, (chosen.u - half) * sImg, (chosen.v - half) * sImg, 2 * half * sImg, 2 * half * sImg, 0, 0, z.width, z.height);
+  const c = z.width / 2;
+  ctx.save(); ctx.lineCap = "round";
+  for (const pass of [0, 1]) {
+    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.6)"; ctx.lineWidth = pass ? 3 : 7;
+    ctx.beginPath(); ctx.arc(c, c, 18, 0, 7);
+    ctx.moveTo(c - 44, c); ctx.lineTo(c - 26, c); ctx.moveTo(c + 26, c); ctx.lineTo(c + 44, c);
+    ctx.moveTo(c, c - 44); ctx.lineTo(c, c - 26); ctx.moveTo(c, c + 26); ctx.lineTo(c, c + 44); ctx.stroke();
   }
-  showTarget();
+  ctx.restore();
 }
 
 function showTarget() {
+  const tags = [];
   if (!chosen) {
     $("tx").textContent = "—"; $("ty").textContent = "—";
-    $("targetNote").textContent = last ? `No part found (image ${last.time || ""}). Click on the part to target it.` : "No target yet.";
+    tags.push(`<span class="tag">${last ? "No part found: click the part in the image" : "No target yet"}</span>`);
     $("pickSub").textContent = "Detect a part first";
-    return;
+  } else {
+    $("tx").textContent = chosen.x.toFixed(1); $("ty").textContent = chosen.y.toFixed(1);
+    tags.push(chosen.manual ? `<span class="tag">Clicked point</span>` : `<span class="tag ok">Detected part</span>`);
+    tags.push(chosen.in_box ? `<span class="tag ok">In work area</span>` : `<span class="tag bad">Outside work area: pick disabled</span>`);
+    if (last.preview) tags.push(`<span class="tag warn">Preview image: take a real snap first</span>`);
+    $("pickSub").textContent = chosen.in_box ? `at X ${chosen.x.toFixed(0)}, Y ${chosen.y.toFixed(0)} mm` : "target outside the work area";
   }
-  $("tx").textContent = chosen.x.toFixed(1); $("ty").textContent = chosen.y.toFixed(1);
-  $("targetNote").innerHTML = (chosen.manual ? "clicked point" : "detected part") +
-    ` · mm, World · image ${last.time || ""}` +
-    (last.preview ? `<br><b style="color:var(--warn)">Low-resolution preview image (tablet Touch Up): take a real snap before picking.</b>` : "") +
-    (chosen.in_box ? "" : `<br><b style="color:var(--bad)">Outside the work area: pick disabled</b>`);
-  $("pickSub").textContent = chosen.in_box ? `at X ${chosen.x.toFixed(0)}, Y ${chosen.y.toFixed(0)} mm` : "target outside the work area";
+  $("tags").innerHTML = tags.join("");
+  const dets = last ? last.dets : [];
+  $("others").innerHTML = dets.length > 1 ? dets.map((dd, i) =>
+    `<button data-i="${i}" class="${chosen === dd ? "sel" : ""}">#${i + 1} · ${dd.x.toFixed(0)}, ${dd.y.toFixed(0)}</button>`).join("") : "";
+  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.i]; draw(); refreshStatus(); });
 }
+window.addEventListener("resize", () => { if (last) draw(); });
 
 $("cv").addEventListener("click", async ev => {
-  if (!last) return;
+  if (!last || !T) return;
   const r = ev.target.getBoundingClientRect();
-  const u = (ev.clientX - r.left) / r.width * last.w, v = (ev.clientY - r.top) / r.height * last.h;
+  const u = ((ev.clientX - r.left) * T.dpr - T.ox) / T.k, v = ((ev.clientY - r.top) * T.dpr - T.oy) / T.k;
+  if (u < 0 || v < 0 || u > last.w || v > last.h) return;
   const j = await post("/api/to_robot", {u, v});
   if (j.ok) { chosen = {u, v, x: j.x, y: j.y, in_box: j.in_box, manual: true}; draw(); refreshStatus(); }
 });
