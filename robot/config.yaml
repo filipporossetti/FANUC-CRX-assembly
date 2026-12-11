@@ -5,17 +5,18 @@ timeout_s: 5
 # The camera image is read from the iRVision Runtime Display (see robot/fanuc_snap.py).
 # Safety box for targets sent to the robot, User Frame 0 (World), mm.
 # Set from the calibration points; targets outside are refused.
-plate_x: [5, 270]     # calibration points 34..242 + 30 mm margin
-plate_y: [-695, -410]  # calibration points -667..-439 + 30 mm margin
+plate_x: [-330, 400]   # wide view, table area (provisional)
+plate_y: [-860, -390]
 
 # --- Remote commands (robot/fanuc_cmd.py, gui/) ---------------------------
 # Poses in World (User Frame 0), tool 1 (gripper). X Y Z mm, W P R deg.
-snap_pose: [340.39, -478.88, 476.17, -89.51, 0.76, -83.03]   # PHYSICAI P[1] converted from UF4
+snap_pose: [88.36, -808.57, 756.29, -91.09, 1.89, 175.94]   # 2026-12-11 whole-table view, chosen by the user (J6 89.5, CFG F U T 0 0 0)
+# old snap_pose (part of the table, calibration robot/calib.json): [340.39, -478.88, 476.17, -89.51, 0.76, -83.03]
 pick_wpr: [-177.51, 0.53, -71.35]   # gripper vertical, taught in PHYSICAI P[5]
 pick_z: -113.0                      # tool point height when gripping (PHYSICAI P[5])
 approach_mm: 60                     # stop this far above the part before going down
 # Every move target must be inside this box (World, mm), or it is refused.
-work_x: [0, 360]
-work_y: [-700, -400]
-work_z: [-115, 500]
+work_x: [-270, 370]   # widened 2026-12-11: area touched by the user (corners)
+work_y: [-860, -400]
+work_z: [-115, 820]   # raised 2026-12-11 for the high snap pose
 cmd_timeout_s: 60

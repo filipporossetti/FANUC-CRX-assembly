@@ -146,7 +146,25 @@ class Commander:
             self.log("cleared the pending command (R[31]=0)")
 
     # -- higher level ------------------------------------------------------
+    def current(self):
+        """World pose (X Y Z W P R) and J6 turn number, read from the controller."""
+        txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
+        world = txt.split("CURRENT WORLD")[1]
+        pose = [float(re.search(k + r":\s*(-?[\d.]+)", world).group(1)) for k in "XYZWPR"]
+        cfg = re.search(r"CFG:\s*[^,]*,\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)", world)
+        return pose, (int(cfg.group(3)) if cfg else 0)
+
     def goto_snap(self):
+        """Joint move to the photo pose. Safe from anywhere: first a straight lift if the
+        gripper is near the table, and refuse if J6 is on another turn (it would hit
+        its limit, MOTN-017)."""
+        if not self.dry_run:
+            pose, turn6 = self.current()
+            if turn6 != 0:
+                raise RuntimeError(f"J6 is on turn {turn6}: jog J6 (JOINT mode) back between "
+                                   "-180 and +180 deg, then try again.")
+            if pose[2] < self.cfg.get("safe_z", 200):
+                self.send(LINEAR, pose[:2] + [float(self.cfg.get("safe_z", 200))] + pose[3:])
         self.send(JOINT, self.cfg["snap_pose"])
 
     def snap(self):

@@ -38,7 +38,7 @@ class App:
         self.logs = []
         self.cmd = fanuc_cmd.load(dry_run=True, log=self.log)
         self.robot = self.cmd.robot
-        self.cal = Calib.load(ROOT / "robot" / "calib.json")
+        self.cal = Calib.load(ROOT / "data" / "calib_wide" / "calib_wide.json")   # PROVISIONAL (~5 mm), wide snap pose
         self.det = Detector(model)
         self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
