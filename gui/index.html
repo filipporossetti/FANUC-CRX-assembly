@@ -1,309 +1,356 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MADE · Cobot pick</title>
 <style>
-  @font-face { font-family:"Manrope"; src:url("/fonts/Manrope-latin.woff2") format("woff2");
-               font-weight:400 800; font-display:swap; }
+  /* MADE design system (robot_nav_gui tokens). Light theme only, with Increase contrast. */
+  @font-face { font-family:"Manrope"; src:url("/fonts/Manrope-latin.woff2") format("woff2"); font-weight:500 700; font-display:swap; }
 
-  /* ---------- tokens (MADE) ---------- */
-  :root, [data-theme="light"] {
-    --ground:#f3f4f6; --surface:#ffffff; --surface-2:#eceef1; --rule:#e2e5e9;
-    --text:#14161a; --muted:#5a616b;
-    --accent:#2e50fa; --accent-press:#1532ef; --on-accent:#ffffff; --accent-soft:#e9edff;
-    --value:#101870; --logo:#16406e;
-    --ok:#1d7a45; --ok-bg:#e2f2e9; --warn:#8a5300; --warn-bg:#fbeed6; --stop:#c8231a; --stop-bg:#fbe3e1;
-    --view:#0e1116;
+  :root {
+    --frame:#f1f3f7; --sheet:#ffffff; --raised:#e8ebf1; --edge:#e3e6ec; --control:#cbd0da;
+    --text:#141c2b; --text-hover:#0a0f1a; --muted:#5a6478; --disabled:#8c94a5;
+    --accent:#1532ef; --accent-soft:#e6eafe;
+    --ok:#1a7f37; --ok-dot:#1a9a43; --ok-soft:#e5f4ea; --ok-edge:#b9e0c6;
+    --warn:#8a6400; --warn-dot:#a67c00; --warn-soft:#fff6db; --warn-edge:#f3de9c;
+    --stop:#c10015; --stop-hover:#a30012; --stop-soft:#ffe9eb; --stop-edge:#f5c2c8;
+    --map-unknown:#eef0f4; --logo-navy:#16406e;
+
+    --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px;
+    --r-sheet:16px; --r-card:12px; --r-ctl:10px; --r-item:8px; --r-chip:999px;
+    --bar:72px; --rail:392px; --ctl:48px; --ctl-sm:44px; --ctl-lg:52px;
+
+    --ink:20,28,43;
+    --shadow-thumb:0 1px 2px rgba(var(--ink),.16), 0 0 0 .5px rgba(var(--ink),.08);
+    --shadow-chip:0 1px 4px rgba(var(--ink),.25);
+    --shadow-popover:0 4px 16px rgba(var(--ink),.12);
+
+    --t-press:80ms; --t-quick:180ms; --t-sheet:280ms; --t-hold:1000ms;
+    --ease-settle:cubic-bezier(.2,.8,.2,1);
   }
-  [data-theme="dark"] {
-    --ground:#0f1217; --surface:#171b22; --surface-2:#1f242d; --rule:#2a303a;
-    --text:#e9ecf1; --muted:#9aa3b0;
-    --accent:#2e50fa; --accent-press:#1532ef; --on-accent:#ffffff; --accent-soft:#1c2550;
-    --value:#84adff; --logo:#e9ecf1;
-    --ok:#4cc982; --ok-bg:#15301f; --warn:#f0b04a; --warn-bg:#33270f; --stop:#ff5a4e; --stop-bg:#3a1714;
-    --view:#0a0c10;
-  }
-  :root { --r:8px; --gutter:40px; --ease:cubic-bezier(.2,.8,.2,1); --t:320ms; }
+  [data-contrast="high"] { --control:#7e8697; --edge:#b4bbc8; --text:#000000; --muted:#3b4354; }
 
   * { box-sizing:border-box; }
   html, body { height:100%; }
-  body { margin:0; font:15px/1.5 "Manrope", -apple-system, system-ui, sans-serif; font-weight:500;
-         background:var(--ground); color:var(--text); display:flex; flex-direction:column;
-         transition:background var(--t) var(--ease), color var(--t) var(--ease); }
-  .big-num, .kv b { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
-  button { font:inherit; color:inherit; }
+  body { margin:0; background:var(--frame); color:var(--text); font:500 15px/22px "Manrope", system-ui, sans-serif;
+         font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent; overscroll-behavior:none;
+         display:grid; grid-template-columns:minmax(0,1fr) var(--rail); grid-template-rows:var(--bar) minmax(0,1fr); }
+  button { font:inherit; color:inherit; touch-action:manipulation; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .caption { font-size:13px; line-height:18px; letter-spacing:.01em; color:var(--muted); }
+  .label { font-size:17px; line-height:22px; font-weight:700; }
+  .title { font-size:22px; line-height:28px; font-weight:700; margin:0; }
 
-  /* ---------- header ---------- */
-  header { display:flex; align-items:center; gap:24px; padding:0 var(--gutter); height:68px; background:var(--surface);
-           transition:background var(--t) var(--ease); }
-  .brand { display:flex; align-items:center; gap:12px; }
-  .wordmark { font-weight:800; font-size:20px; letter-spacing:.08em; color:var(--logo); }
-  .brand img { height:24px; display:block; }
-  .brand .app { font-weight:600; color:var(--muted); }
-  .state { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--muted); }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
-  .dot.ok { background:var(--ok); } .dot.bad { background:var(--stop); }
+  /* ---------- top bar (frame) ---------- */
+  header { grid-column:1 / -1; display:flex; align-items:center; gap:var(--sp-5); padding:0 var(--sp-5); }
+  .brand { display:flex; align-items:center; gap:var(--sp-3); }
+  .brand img { height:28px; display:block; }
+  .wordmark { font-size:22px; font-weight:700; letter-spacing:.1em; color:var(--logo-navy); }
+  .robot-name { font-size:28px; line-height:32px; font-weight:700; }
+  .status { display:inline-flex; align-items:center; gap:var(--sp-2); font-weight:700; padding:0 var(--sp-3); height:36px;
+            border-radius:var(--r-chip); transition:background var(--t-quick) linear, color var(--t-quick) linear; }
+  .status i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .status.ok { color:var(--ok); background:var(--ok-soft); } .status.stop { color:var(--stop); background:var(--stop-soft); }
   .spacer { flex:1; }
-  .seg { display:flex; background:var(--surface-2); border-radius:var(--r); padding:3px; }
-  .seg button { border:0; background:transparent; padding:0 18px; height:38px; border-radius:6px; cursor:pointer;
-                font-weight:700; color:var(--muted); transition:background var(--t) var(--ease), color var(--t) var(--ease); }
-  .seg button.on { background:var(--surface); color:var(--text); }
-  .seg button.on.live { background:var(--stop); color:#fff; }
-  .textbtn { border:0; background:transparent; cursor:pointer; font-weight:700; color:var(--muted); height:44px; padding:0 4px; }
-  .textbtn b { color:var(--text); }
-  .lang span { color:var(--muted); font-weight:600; } .lang span.on { color:var(--text); font-weight:800; }
 
-  #banner { max-height:0; overflow:hidden; background:var(--stop); color:#fff; font-weight:700; font-size:14px;
-            text-align:center; transition:max-height var(--t) var(--ease); }
-  #banner div { padding:8px var(--gutter); }
-  body.live #banner { max-height:60px; }
+  /* Segmented: one white thumb slides behind the options */
+  .seg { position:relative; display:flex; background:var(--raised); border-radius:var(--r-ctl); padding:3px; }
+  .seg .thumb { position:absolute; top:0; left:0; background:var(--sheet); border-radius:8px; box-shadow:var(--shadow-thumb); }
+  .seg.ready .thumb { transition:transform var(--t-sheet) var(--ease-settle), width var(--t-sheet) var(--ease-settle), height var(--t-sheet) var(--ease-settle); }
+  .seg button { position:relative; z-index:1; border:0; background:transparent; height:38px; padding:0 var(--sp-4); border-radius:8px;
+                cursor:pointer; color:var(--muted); font-weight:500; transition:color var(--t-quick) linear; }
+  .seg button.on { color:var(--text); font-weight:700; }
+  .seg button.on.live { color:var(--stop); }
 
-  /* ---------- layout ---------- */
-  main { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:var(--gutter);
-         padding:32px var(--gutter) var(--gutter); min-height:0; }
-  .col { display:flex; flex-direction:column; gap:24px; min-width:0; }
-  .tile { background:var(--surface); border-radius:var(--r); padding:20px; transition:background var(--t) var(--ease); }
-  .eyebrow { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 14px; }
+  .textbtn { border:0; background:transparent; cursor:pointer; height:var(--ctl-sm); padding:0 var(--sp-2); color:var(--muted); font-weight:500; }
+  .textbtn .on { color:var(--text); font-weight:700; }
+  .toggle { display:inline-flex; align-items:center; gap:var(--sp-2); border:0; background:transparent; cursor:pointer; height:var(--ctl-sm); color:var(--muted); }
+  .toggle .track { width:40px; height:24px; border-radius:var(--r-chip); background:var(--control); position:relative; transition:background var(--t-quick) linear; }
+  .toggle .track::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#fff;
+                          box-shadow:var(--shadow-thumb); transition:transform var(--t-quick) var(--ease-settle); }
+  .toggle[aria-checked="true"] .track { background:var(--text); }
+  .toggle[aria-checked="true"] .track::after { transform:translateX(16px); }
 
-  /* ---------- camera ---------- */
-  #view { position:relative; background:var(--view); border-radius:var(--r); height:52vh; min-height:300px; overflow:hidden; }
-  #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; opacity:0; transition:opacity 420ms var(--ease); }
+  /* ---------- sheet (camera) ---------- */
+  main { padding:0 0 var(--sp-5) var(--sp-5); min-height:0; }
+  .sheet { position:relative; height:100%; background:var(--map-unknown); border:1px solid var(--edge); border-radius:var(--r-sheet); overflow:hidden; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; opacity:0; transition:opacity var(--t-sheet) linear; }
   #cv.shown { opacity:1; }
-  #empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
-           color:#8d95a1; gap:4px; }
-  #empty b { color:#e3e6eb; font-size:17px; }
-  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700;
-             background:rgba(10,12,16,.55); opacity:0; pointer-events:none; transition:opacity var(--t) var(--ease); }
-  #loading.on { opacity:1; }
-  #imgmeta { position:absolute; left:14px; bottom:14px; display:flex; gap:8px; opacity:0; transition:opacity var(--t) var(--ease); }
-  #imgmeta.on { opacity:1; }
-  .chip { font-size:12.5px; font-weight:700; padding:5px 10px; border-radius:6px; background:rgba(10,12,16,.72); color:#e9ecf1; }
-  .chip.warn { background:#8a5300; color:#fff; }
-  .under { display:flex; align-items:center; gap:20px; margin-top:14px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
-  .key { display:inline-flex; align-items:center; gap:7px; }
-  .key i { width:16px; height:3px; border-radius:2px; display:inline-block; }
+  #empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--sp-1); text-align:center; }
+  #loading { position:absolute; top:var(--sp-4); left:50%; transform:translate(-50%, -8px); opacity:0; pointer-events:none;
+             background:var(--sheet); border-radius:var(--r-chip); padding:var(--sp-2) var(--sp-4); font-weight:700; box-shadow:var(--shadow-popover);
+             transition:opacity var(--t-sheet) linear, transform var(--t-sheet) var(--ease-settle); }
+  #loading.on { opacity:1; transform:translate(-50%, 0); }
+  .over { position:absolute; display:flex; gap:var(--sp-2); }
+  .over.tl { top:var(--sp-4); left:var(--sp-4); } .over.br { bottom:var(--sp-4); right:var(--sp-4); }
+  .chip { background:rgba(255,255,255,.92); border-radius:var(--r-chip); padding:6px var(--sp-3); font-size:13px; line-height:18px; font-weight:700;
+          box-shadow:var(--shadow-chip); display:inline-flex; align-items:center; gap:var(--sp-2); opacity:0; transition:opacity var(--t-quick) linear; }
+  .chip.on { opacity:1; }
+  .chip.warn { color:var(--warn); background:var(--warn-soft); }
+  .chip i { width:14px; height:3px; border-radius:2px; }
+  .chip .lg { font-weight:500; color:var(--muted); margin-right:var(--sp-1); }
 
-  /* ---------- target ---------- */
-  #det { display:grid; grid-template-columns:120px 1fr; gap:24px; align-items:center; }
-  #zoom { width:120px; height:120px; border-radius:var(--r); background:var(--view); display:block; }
-  .coords { display:flex; gap:36px; }
-  .big-num { font-size:34px; font-weight:800; letter-spacing:-.02em; line-height:1.05; color:var(--value); }
-  .big-num small { display:block; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--muted); margin-bottom:2px; }
-  .big-num em { font-style:normal; font-size:14px; font-weight:700; color:var(--muted); margin-left:4px; }
-  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
-  .tag { font-size:12.5px; font-weight:700; padding:5px 10px; border-radius:6px; background:var(--surface-2); color:var(--muted); }
-  .tag.ok { background:var(--ok-bg); color:var(--ok); } .tag.bad { background:var(--stop-bg); color:var(--stop); }
-  .tag.warn { background:var(--warn-bg); color:var(--warn); }
-  #others { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; }
+  /* target card floats over the sheet */
+  #target { position:absolute; left:var(--sp-4); bottom:var(--sp-4); width:440px; max-width:calc(100% - 2 * var(--sp-4));
+            background:var(--sheet); border-radius:var(--r-card); box-shadow:var(--shadow-popover); padding:var(--sp-4);
+            display:grid; grid-template-columns:96px 1fr; gap:var(--sp-4); align-items:center;
+            opacity:0; transform:translateY(16px) scale(.97); transform-origin:bottom left; pointer-events:none;
+            transition:opacity var(--t-sheet) linear, transform var(--t-sheet) var(--ease-settle); }
+  #target.on { opacity:1; transform:none; pointer-events:auto; }
+  #zoom { width:96px; height:96px; border-radius:var(--r-item); background:var(--map-unknown); display:block; }
+  .xy { display:flex; gap:var(--sp-5); }
+  .xy div { display:flex; flex-direction:column; }
+  .xy b { font-size:28px; line-height:32px; font-weight:700; }
+  .xy b small { font-size:13px; font-weight:500; color:var(--muted); margin-left:3px; }
+  .tags { display:flex; gap:var(--sp-1); flex-wrap:wrap; margin-top:var(--sp-2); }
+  .tag { font-size:13px; line-height:18px; font-weight:700; padding:3px 10px; border-radius:var(--r-chip); background:var(--raised); color:var(--muted); }
+  .tag.ok { background:var(--ok-soft); color:var(--ok); } .tag.stop { background:var(--stop-soft); color:var(--stop); }
+  .tag.warn { background:var(--warn-soft); color:var(--warn); }
+  #others { display:flex; gap:var(--sp-1); flex-wrap:wrap; grid-column:1 / -1; }
   #others:empty { display:none; }
-  #others button { border:0; background:var(--surface-2); border-radius:6px; padding:0 12px; height:36px; cursor:pointer; font-weight:700; }
-  #others button.sel { background:var(--accent-soft); color:var(--accent); }
+  #others button { border:1px solid var(--control); background:var(--sheet); border-radius:var(--r-chip); height:var(--ctl-sm); padding:0 var(--sp-3);
+                   cursor:pointer; font-weight:700; font-size:13px; }
+  #others button.sel { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
 
-  /* ---------- controls ---------- */
-  #b_stop { width:100%; height:52px; border:0; border-radius:var(--r); background:var(--stop); color:#fff; cursor:pointer;
-            font-weight:800; font-size:16px; letter-spacing:.04em; display:flex; align-items:center; justify-content:center; gap:10px;
-            transition:transform 120ms var(--ease), filter var(--t) var(--ease); }
-  #b_stop:hover { filter:brightness(1.06); } #b_stop:active { transform:scale(.985); }
-  #b_stop i { width:12px; height:12px; background:#fff; border-radius:2px; }
-  #stopmsg { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.45; }
-  #stopmsg.hit { color:var(--stop); font-weight:700; }
+  /* ---------- rail (frame) ---------- */
+  aside { padding:0 var(--sp-5) var(--sp-5); overflow:auto; display:flex; flex-direction:column; gap:var(--sp-4); }
+  .card { background:var(--sheet); border-radius:var(--r-card); padding:var(--sp-4); border:1px solid transparent;
+          transition:background var(--t-quick) linear, border-color var(--t-quick) linear; }
+  .card h2 { font-size:13px; line-height:18px; font-weight:700; color:var(--muted); margin:0 0 var(--sp-3); letter-spacing:.01em; }
 
-  .step { display:grid; grid-template-columns:28px 1fr; gap:12px; align-items:center; margin-bottom:10px; }
-  .n { width:28px; height:28px; border-radius:50%; background:var(--surface-2); color:var(--muted); font-weight:800; font-size:13px;
-       display:flex; align-items:center; justify-content:center; transition:background var(--t) var(--ease), color var(--t) var(--ease); }
-  .step.done .n { background:var(--ok-bg); color:var(--ok); }
-  .act { width:100%; min-height:56px; border:0; border-radius:var(--r); background:var(--surface-2); cursor:pointer; text-align:left;
-         padding:10px 16px; font-weight:800; font-size:15px;
-         transition:background var(--t) var(--ease), color var(--t) var(--ease), opacity var(--t) var(--ease); }
-  .act b { font-weight:800; }
-  .act span { display:block; font-weight:600; font-size:12.5px; color:var(--muted); margin-top:1px; }
-  .act:hover:not(:disabled) { background:var(--accent-soft); }
-  .act.next { background:var(--accent); color:var(--on-accent); }
-  .act.next span { color:rgba(255,255,255,.8); }
-  .act.next:hover:not(:disabled) { background:var(--accent-press); }
-  .act:disabled { opacity:.38; cursor:default; }
-  label.chk { display:flex; gap:10px; align-items:center; margin:4px 0 0 40px; color:var(--muted); font-size:13px; min-height:32px; cursor:pointer; }
-  label.chk input { width:18px; height:18px; accent-color:var(--accent); }
-  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .row .act { text-align:center; min-height:48px; }
+  #b_stop { width:100%; height:var(--ctl-lg); border:0; border-radius:var(--r-ctl); background:var(--stop); color:#fff; cursor:pointer;
+            font-size:17px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:var(--sp-2);
+            transition:transform var(--t-press) ease-out, background var(--t-quick) linear; }
+  #b_stop i { width:12px; height:12px; border-radius:2px; background:#fff; }
+  #b_stop:active { transform:translateY(1px); }
+  #stopnote { margin-top:var(--sp-2); }
+  #stopnote.hit { color:var(--stop); font-weight:700; }
 
-  .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:12px 16px; }
-  .kv div span { display:block; font-size:11.5px; font-weight:700; letter-spacing:.08em; color:var(--muted); }
-  .kv b { font-size:18px; font-weight:800; color:var(--value); }
-  #state { margin-top:14px; font-size:13.5px; font-weight:700; display:flex; align-items:center; gap:8px; }
-  #alarms div { margin-top:8px; font-size:12.5px; font-weight:600; color:var(--stop); background:var(--stop-bg);
-                border-radius:6px; padding:6px 10px; }
+  /* activity card: the state colours its text, -soft tints the card, -edge outlines it */
+  #activity { display:flex; flex-direction:column; gap:2px; }
+  #activity.ok { background:var(--ok-soft); border-color:var(--ok-edge); } #activity.ok .label { color:var(--ok); }
+  #activity.warn { background:var(--warn-soft); border-color:var(--warn-edge); } #activity.warn .label { color:var(--warn); }
+  #activity.stop { background:var(--stop-soft); border-color:var(--stop-edge); } #activity.stop .label { color:var(--stop); }
+  #activity.busy { background:var(--accent-soft); } #activity.busy .label { color:var(--accent); }
+  #livenote { display:none; background:var(--stop-soft); border-color:var(--stop-edge); color:var(--stop); font-weight:700; }
+  body.live #livenote { display:block; }
+
+  .btn { width:100%; min-height:var(--ctl); border:1px solid var(--control); border-radius:var(--r-ctl); background:var(--sheet); cursor:pointer;
+         text-align:left; padding:var(--sp-2) var(--sp-4); display:flex; align-items:center; gap:var(--sp-3); position:relative; overflow:hidden;
+         transition:transform var(--t-press) ease-out, background var(--t-quick) linear, color var(--t-quick) linear, border-color var(--t-quick) linear; }
+  .btn:active:not(:disabled) { transform:scale(.97); }
+  .btn .txt { display:flex; flex-direction:column; position:relative; z-index:1; }
+  .btn .n { width:28px; height:28px; flex:none; border-radius:50%; background:var(--raised); color:var(--muted); font-weight:700; font-size:13px;
+            display:flex; align-items:center; justify-content:center; position:relative; z-index:1; transition:background var(--t-quick) linear, color var(--t-quick) linear; }
+  .btn.done .n { background:var(--ok-soft); color:var(--ok); }
+  .btn.primary { background:var(--text); border-color:var(--text); color:#fff; }
+  .btn.primary .caption { color:rgba(255,255,255,.75); }
+  .btn.primary .n { background:rgba(255,255,255,.16); color:#fff; }
+  .btn:disabled { cursor:default; border-color:var(--edge); background:var(--sheet); color:var(--disabled); }
+  .btn:disabled .n { color:var(--disabled); }
+  .btn .fill { position:absolute; inset:0; transform:scaleX(0); transform-origin:left; background:var(--ok-dot); z-index:0; }
+  .btn.holding .fill { transform:scaleX(1); transition:transform var(--t-hold) linear; }
+  .btn.holding .caption { color:rgba(255,255,255,.9); }
+  .stack { display:flex; flex-direction:column; gap:var(--sp-2); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-2); }
+  .row .btn { justify-content:center; text-align:center; }
+  .chk { display:flex; align-items:center; gap:var(--sp-2); min-height:var(--ctl-sm); cursor:pointer; color:var(--muted); }
+  .chk input { width:20px; height:20px; accent-color:var(--text); margin:0; }
+
+  .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
+  .kv span { display:block; font-size:13px; line-height:18px; color:var(--muted); }
+  .kv b { font-size:17px; line-height:22px; font-weight:700; }
+  #alarms div { margin-top:var(--sp-2); padding:var(--sp-2) var(--sp-3); border-radius:var(--r-item); background:var(--stop-soft); color:var(--stop);
+                font-size:13px; line-height:18px; font-weight:700; }
+  .links { display:flex; gap:var(--sp-4); margin-top:var(--sp-2); }
+  .link { border:0; background:transparent; padding:0; min-height:var(--ctl-sm); cursor:pointer; color:var(--accent); font-weight:700; }
   #logwrap { display:none; } #logwrap.on { display:block; }
-  #log { font:12px/1.55 ui-monospace, "JetBrains Mono", Menlo, monospace; max-height:200px; overflow:auto; margin-top:12px;
-         background:var(--surface-2); border-radius:6px; padding:10px 12px; white-space:pre-wrap; }
-  .linkbtn { border:0; background:transparent; color:var(--accent); font-weight:700; cursor:pointer; padding:0; min-height:32px; }
-  [data-theme="dark"] .linkbtn { color:#84adff; }
+  #log { font-size:13px; line-height:18px; max-height:220px; overflow:auto; white-space:pre-wrap; background:var(--frame);
+         border-radius:var(--r-item); padding:var(--sp-2) var(--sp-3); }
 
-  @media (max-width: 1100px) { main { grid-template-columns:1fr; } :root { --gutter:24px; } }
-  @media (prefers-reduced-motion: reduce) { :root { --t:0ms; } }
+  @media (hover:hover) {
+    .btn:hover:not(:disabled):not(.primary):not(.holding) { background:var(--frame); }
+    .btn.primary:hover:not(:disabled) { background:var(--text-hover); }
+    #b_stop:hover { background:var(--stop-hover); }
+    .seg button:hover:not(.on) { color:var(--text); }
+  }
+  @media (max-width:1100px) {
+    body { grid-template-columns:1fr; grid-template-rows:var(--bar) 60vh auto; }
+    main { padding:0 var(--sp-4); } aside { padding:var(--sp-4); overflow:visible; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    *, *::before, *::after { transition-property:opacity, background, background-color, color !important; }
+    .btn:active:not(:disabled) { transform:none; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="app" data-i="app"></span></div>
-  <div class="state"><span class="dot" id="dot"></span><span id="conn"></span></div>
+  <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="robot-name" data-i="app"></span></div>
+  <span class="status" id="status"><i></i><span id="conn"></span></span>
   <span class="spacer"></span>
-  <div class="seg" role="group">
-    <button id="m_dry" class="on" data-i="dry"></button>
-    <button id="m_live" class="live" data-i="live"></button>
+  <div class="seg" id="mode" role="radiogroup">
+    <span class="thumb"></span>
+    <button id="m_dry" role="radio" data-i="dry"></button>
+    <button id="m_live" role="radio" class="live" data-i="live"></button>
   </div>
-  <button class="textbtn lang" id="b_lang"><span data-l="it">IT</span> | <span data-l="en">EN</span></button>
-  <button class="textbtn" id="b_theme"></button>
+  <button class="textbtn" id="b_lang"><span data-l="it">IT</span> | <span data-l="en">EN</span></button>
+  <button class="toggle" id="b_contrast" role="switch" aria-checked="false"><span class="track"></span><span data-i="contrast"></span></button>
 </header>
-<div id="banner"><div data-i="banner"></div></div>
 
 <main>
-  <div class="col">
-    <section class="tile">
-      <h2 class="eyebrow" data-i="sees"></h2>
-      <div id="view">
-        <div id="empty"><b data-i="empty"></b><span data-i="emptySub"></span></div>
-        <canvas id="cv"></canvas>
-        <div id="imgmeta"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
-        <div id="loading" data-i="loading"></div>
-      </div>
-      <div class="under">
-        <span class="key"><i style="background:#3ddc84"></i><span data-i="kFound"></span></span>
-        <span class="key"><i style="background:#ff5a4e"></i><span data-i="kOut"></span></span>
-        <span class="key"><i style="background:#ffd21f"></i><span data-i="kTarget"></span></span>
-        <span data-i="kHint"></span>
-        <span class="spacer"></span>
-        <button class="linkbtn" id="b_last" data-i="loadLast"></button>
-      </div>
-    </section>
-
-    <section class="tile">
-      <h2 class="eyebrow" data-i="target"></h2>
-      <div id="det">
-        <canvas id="zoom" width="240" height="240"></canvas>
-        <div>
-          <div class="coords">
-            <div class="big-num"><small>X</small><span id="tx">—</span><em>mm</em></div>
-            <div class="big-num"><small>Y</small><span id="ty">—</span><em>mm</em></div>
-          </div>
-          <div class="tags" id="tags"></div>
-        </div>
+  <div class="sheet" id="view">
+    <div id="empty"><span class="title" data-i="empty"></span><span class="caption" data-i="emptySub"></span></div>
+    <canvas id="cv"></canvas>
+    <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
+    <div class="over br"><span class="chip" id="legend"></span></div>
+    <div id="loading" data-i="loading"></div>
+    <div id="target">
+      <canvas id="zoom" width="192" height="192"></canvas>
+      <div>
+        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div></div>
+        <div class="tags" id="tags"></div>
       </div>
       <div id="others"></div>
-    </section>
-  </div>
-
-  <div class="col">
-    <section class="tile">
-      <button id="b_stop"><i></i><span data-i="stop"></span></button>
-      <div id="stopmsg" data-i="stopNote"></div>
-    </section>
-
-    <section class="tile">
-      <h2 class="eyebrow" data-i="steps"></h2>
-      <div class="step" id="s1"><div class="n">1</div>
-        <button class="act" id="b_goto"><b data-i="s1"></b><span data-i="s1sub"></span></button></div>
-      <div class="step" id="s2"><div class="n">2</div>
-        <button class="act" id="b_snap"><b data-i="s2"></b><span data-i="s2sub"></span></button></div>
-      <div class="step" id="s3"><div class="n">3</div>
-        <button class="act" id="b_pick" disabled><b data-i="s3"></b><span id="pickSub"></span></button></div>
-      <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
-
-      <h2 class="eyebrow" style="margin-top:24px" data-i="gripper"></h2>
-      <div class="row">
-        <button class="act" id="b_open" data-i="open"></button>
-        <button class="act" id="b_close" data-i="close"></button>
-      </div>
-    </section>
-
-    <section class="tile">
-      <h2 class="eyebrow">Robot</h2>
-      <div class="kv" id="pose"></div>
-      <div id="state"></div>
-      <div id="alarms"></div>
-      <button class="linkbtn" id="b_log" style="margin-top:10px"></button>
-      <div id="logwrap"><div id="log"></div></div>
-    </section>
+    </div>
   </div>
 </main>
+
+<aside>
+  <div>
+    <button id="b_stop"><i></i><span data-i="stop"></span></button>
+    <div class="caption" id="stopnote" data-i="stopNote"></div>
+  </div>
+
+  <div class="card" id="livenote" data-i="banner"></div>
+  <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
+
+  <div class="card">
+    <h2 data-i="steps"></h2>
+    <div class="stack">
+      <button class="btn" id="b_goto"><span class="n">1</span><span class="txt"><span class="label" data-i="s1"></span><span class="caption" data-i="s1sub"></span></span></button>
+      <button class="btn" id="b_snap"><span class="n">2</span><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
+      <button class="btn" id="b_pick" disabled><span class="fill"></span><span class="n">3</span><span class="txt"><span class="label" data-i="s3"></span><span class="caption" id="pickSub"></span></span></button>
+      <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-i="gripper"></h2>
+    <div class="row">
+      <button class="btn" id="b_open"><span class="label" data-i="open"></span></button>
+      <button class="btn" id="b_close"><span class="label" data-i="close"></span></button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-i="where"></h2>
+    <div class="kv" id="pose"></div>
+    <div id="alarms"></div>
+    <div class="links"><button class="link" id="b_log"></button><button class="link" id="b_last" data-i="loadLast"></button></div>
+    <div id="logwrap"><div id="log"></div></div>
+  </div>
+</aside>
 
 <script>
 const $ = id => document.getElementById(id);
 
-/* ---------------- copy ---------------- */
+/* ---------------- copy (English is the source; Italian uses the same keys) ---------------- */
 const COPY = {
   en: {
-    app:"Cobot pick", dry:"Dry run", live:"Live", banner:"Live: commands move the robot. Keep a hand on Pause or the E-stop.",
-    connOk:"Robot connected", connBad:"Robot not reachable", guiDown:"GUI server stopped",
-    sees:"What it sees", empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo…",
-    previewChip:"preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
-    kFound:"Part found", kOut:"Outside the work area", kTarget:"Pick point", kHint:"Click the image to pick somewhere else.",
-    loadLast:"Load last photo", target:"Target",
-    tDetected:"Detected part", tClicked:"Chosen by hand", tIn:"In the work area", tOut:"Outside the work area: pick disabled",
-    tPreview:"Preview photo: take a real one first", tNone:"No target yet", tNoFind:"No part found. Click the part in the image.",
-    stop:"STOP SEQUENCE", stopNote:"Esc or Space also work. The robot finishes its current move, then waits. To stop at once: Pause on the tablet or the E-stop.",
-    stopped:"Sequence stopped. The current move finishes. To stop at once: Pause or E-stop.",
-    steps:"Steps", s1:"Go to photo position", s1sub:"Joint move, 20 %", s2:"Take photo", s2sub:"Finds the part",
-    s3:"Pick", pFirst:"Take a photo first", pAt:(x, y) => `at X ${x}, Y ${y} mm`, pOut:"Target outside the work area",
-    back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
-    idle:"Idle, ready", running:"Running:", waiting:"Waiting for PC_SERVER. Is it running on the tablet?",
-    showLog:"Show log", hideLog:"Hide log", themeDark:"Dark", themeLight:"Light",
-    busy:{ "snap":"taking photo", "pick":"picking", "go to snap":"going to photo position", "image":"loading photo", "open":"opening gripper", "close":"closing gripper" },
-    confirmLive:"Live mode: commands will MOVE THE ROBOT.\n\n• PC_SERVER running on the tablet\n• area clear\n• your hand on Pause or the E-stop\n\nSwitch to live?",
-    confirmPick:(x, y, dry) => `Pick at X ${x}, Y ${y} mm?` + (dry ? "\n\n(Dry run: nothing moves.)" : "\n\nThe robot will move."),
+    app:"Cobot pick", dry:"Dry run", live:"Live", contrast:"Contrast",
+    banner:"Live. Commands move the robot. Keep a hand on Pause or the E-stop.",
+    connOk:"Connected", connBad:"Not reachable", guiDown:"GUI server stopped",
+    empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
+    previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
+    legend:"Found · Outside the work area · Pick point",
+    loadLast:"Load the last photo",
+    tDetected:"Detected", tClicked:"Chosen by hand", tIn:"In the work area", tOut:"Outside the work area",
+    tPreview:"Preview photo. Take a real one first.",
+    stop:"Stop sequence", stopNote:"Esc or Space also work. The robot finishes its current move, then waits. To stop it at once, use Pause on the tablet or the E-stop.",
+    stopped:"Sequence stopped. The current move still finishes. To stop at once, use Pause or the E-stop.",
+    steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It finds the part",
+    s3:"Hold to pick", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
+    pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
+    where:"Where it is", showLog:"Show the log", hideLog:"Hide the log",
+    actIdle:"Ready", actIdleSub:"Waiting for a command.",
+    actWait:"Waiting for PC_SERVER", actWaitSub:"Start it on the tablet, then try again.",
+    actOff:"Robot not reachable", actOffSub:"Check the cable to port CD38A.",
+    busy:{ "snap":["Taking a photo", "The Mac finds the part."], "pick":["Picking", "Open, approach, down, close, up."],
+           "go to snap":["Going to the photo position", "Joint move at 20%."], "image":["Loading the photo", ""],
+           "open":["Opening the gripper", ""], "close":["Closing the gripper", ""] },
+    confirmLive:"Live mode: commands will move the robot.\n\n• PC_SERVER is running on the tablet\n• the area is clear\n• your hand is on Pause or the E-stop\n\nSwitch to live?",
   },
   it: {
-    app:"Presa cobot", dry:"Prova", live:"Reale", banner:"Reale: i comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
-    connOk:"Robot connesso", connBad:"Robot non raggiungibile", guiDown:"Server GUI fermo",
-    sees:"Cosa vede", empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto…",
-    previewChip:"foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
-    kFound:"Pezzo trovato", kOut:"Fuori dall'area di lavoro", kTarget:"Punto di presa", kHint:"Clicca sull'immagine per prendere in un altro punto.",
-    loadLast:"Carica l'ultima foto", target:"Obiettivo",
-    tDetected:"Pezzo rilevato", tClicked:"Scelto a mano", tIn:"Nell'area di lavoro", tOut:"Fuori dall'area: presa disattivata",
-    tPreview:"Foto di anteprima: scattane prima una vera", tNone:"Nessun obiettivo", tNoFind:"Nessun pezzo trovato. Clicca sul pezzo nell'immagine.",
-    stop:"FERMA LA SEQUENZA", stopNote:"Anche Esc o Spazio. Il robot finisce il movimento in corso e poi si ferma. Per fermarlo subito: Pausa sul tablet o arresto di emergenza.",
-    stopped:"Sequenza fermata. Il movimento in corso termina. Per fermarlo subito: Pausa o arresto di emergenza.",
-    steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti, 20 %", s2:"Scatta la foto", s2sub:"Trova il pezzo",
-    s3:"Prendi", pFirst:"Prima scatta una foto", pAt:(x, y) => `in X ${x}, Y ${y} mm`, pOut:"Obiettivo fuori dall'area",
-    back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
-    idle:"Fermo, pronto", running:"In corso:", waiting:"In attesa di PC_SERVER. È avviato sul tablet?",
-    showLog:"Mostra log", hideLog:"Nascondi log", themeDark:"Scuro", themeLight:"Chiaro",
-    busy:{ "snap":"scatto della foto", "pick":"presa", "go to snap":"verso la posizione foto", "image":"carico la foto", "open":"apro la pinza", "close":"chiudo la pinza" },
-    confirmLive:"Modalità reale: i comandi MUOVONO IL ROBOT.\n\n• PC_SERVER avviato sul tablet\n• area libera\n• una mano su Pausa o sull'arresto di emergenza\n\nPassare a reale?",
-    confirmPick:(x, y, dry) => `Prendere in X ${x}, Y ${y} mm?` + (dry ? "\n\n(Prova: non si muove nulla.)" : "\n\nIl robot si muoverà."),
+    app:"Presa cobot", dry:"Prova", live:"Reale", contrast:"Contrasto",
+    banner:"Reale. I comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
+    connOk:"Connesso", connBad:"Non raggiungibile", guiDown:"Server GUI fermo",
+    empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
+    previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
+    legend:"Trovato · Fuori dall'area di lavoro · Punto di presa",
+    loadLast:"Carica l'ultima foto",
+    tDetected:"Rilevato", tClicked:"Scelto a mano", tIn:"Nell'area di lavoro", tOut:"Fuori dall'area di lavoro",
+    tPreview:"Foto di anteprima. Scattane prima una vera.",
+    stop:"Ferma la sequenza", stopNote:"Funzionano anche Esc e Spazio. Il robot finisce il movimento in corso, poi aspetta. Per fermarlo subito usa Pausa sul tablet o l'arresto di emergenza.",
+    stopped:"Sequenza fermata. Il movimento in corso finisce comunque. Per fermarlo subito usa Pausa o l'arresto di emergenza.",
+    steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Trova il pezzo",
+    s3:"Tieni premuto per prendere", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
+    pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
+    where:"Dove si trova", showLog:"Mostra il log", hideLog:"Nascondi il log",
+    actIdle:"Pronto", actIdleSub:"Aspetta un comando.",
+    actWait:"In attesa di PC_SERVER", actWaitSub:"Avvialo sul tablet e riprova.",
+    actOff:"Robot non raggiungibile", actOffSub:"Controlla il cavo sulla porta CD38A.",
+    busy:{ "snap":["Scatto la foto", "Il Mac trova il pezzo."], "pick":["Sto prendendo il pezzo", "Apre, si avvicina, scende, chiude, sale."],
+           "go to snap":["Vado in posizione foto", "Movimento giunti al 20%."], "image":["Carico la foto", ""],
+           "open":["Apro la pinza", ""], "close":["Chiudo la pinza", ""] },
+    confirmLive:"Modalità reale: i comandi muovono il robot.\n\n• PC_SERVER è avviato sul tablet\n• l'area è libera\n• hai una mano su Pausa o sull'arresto di emergenza\n\nPassare a reale?",
   },
 };
-const QS = new URLSearchParams(location.search);   // ?lang=it&theme=dark also work
+const QS = new URLSearchParams(location.search);   // ?lang=it&contrast=high also work
 let lang = QS.get("lang") || localStorage.getItem("lang") || "en";
-let theme = QS.get("theme") || localStorage.getItem("theme") || "light";
+let contrast = QS.get("contrast") || localStorage.getItem("contrast") || "normal";
 const t = k => COPY[lang][k];
+const fmt = (v, dec = 1) => new Intl.NumberFormat(lang === "it" ? "it-IT" : "en-GB",
+  {minimumFractionDigits:dec, maximumFractionDigits:dec, useGrouping:false}).format(v).replace("-", "−");
 
 /* ---------------- state ---------------- */
-let last = null, chosen = null, img = new Image(), shownSeq = -1, dry = true, busy = null, stoppedMsg = false;
+let last = null, chosen = null, img = new Image(), shownSeq = -1, dry = true, busy = null, stoppedMsg = false, S = null;
 
 function applyCopy() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
   document.querySelectorAll("#b_lang span").forEach(s => s.classList.toggle("on", s.dataset.l === lang));
-  $("b_theme").innerHTML = `<b>${theme === "light" ? t("themeDark") : t("themeLight")}</b>`;
   $("b_log").textContent = $("logwrap").classList.contains("on") ? t("hideLog") : t("showLog");
-  if (stoppedMsg) $("stopmsg").textContent = t("stopped");
+  $("legend").innerHTML = t("legend").split(" · ").map((s, i) =>
+    `<i style="background:${["#1a9a43", "#c10015", "#1532ef"][i]}"></i><span class="lg">${s}</span>`).join("");
+  if (stoppedMsg) $("stopnote").textContent = t("stopped");
+  placeThumb();
   if (last) draw(); else showTarget();
-  refreshStatus();
+  render();
 }
-function applyTheme() { document.documentElement.dataset.theme = theme; setLogo(); if (last) drawZoom(); }
-function setLogo() {   // uses gui/logo-made.svg and gui/logo-made-dark.svg if present, otherwise the wordmark
-  const src = theme === "dark" ? "/logo-made-dark.svg" : "/logo-made.svg";
+function applyContrast() {
+  document.documentElement.dataset.contrast = contrast;
+  $("b_contrast").setAttribute("aria-checked", contrast === "high");
+}
+(function setLogo() {   // gui/made-logo.svg if present (single ink, never recoloured), otherwise the wordmark
   const probe = new Image();
-  probe.onload = () => { $("brand").innerHTML = `<img src="${src}" alt="MADE"><span class="app" data-i="app">${t("app")}</span>`; };
-  probe.src = src;
-}
+  probe.onload = () => { $("brand").querySelector(".wordmark").outerHTML = `<img src="/made-logo.svg" alt="MADE">`; };
+  probe.src = "/made-logo.svg";
+})();
 $("b_lang").onclick = () => { lang = lang === "en" ? "it" : "en"; localStorage.setItem("lang", lang); applyCopy(); };
-$("b_theme").onclick = () => { theme = theme === "light" ? "dark" : "light"; localStorage.setItem("theme", theme); applyTheme(); applyCopy(); };
+$("b_contrast").onclick = () => { contrast = contrast === "high" ? "normal" : "high"; localStorage.setItem("contrast", contrast); applyContrast(); };
 $("b_log").onclick = () => { $("logwrap").classList.toggle("on"); applyCopy(); };
+
+/* Segmented thumb: measured from the selected option, slides on change */
+function placeThumb() {
+  const seg = $("mode"), on = seg.querySelector("button.on"), th = seg.querySelector(".thumb");
+  if (!on) return;
+  th.style.width = on.offsetWidth + "px"; th.style.height = on.offsetHeight + "px";
+  th.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+  if (!seg.classList.contains("ready")) requestAnimationFrame(() => seg.classList.add("ready"));
+}
+new ResizeObserver(placeThumb).observe($("mode"));
 
 async function post(path, body = {}) {
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
@@ -313,42 +360,52 @@ async function post(path, body = {}) {
 }
 
 function setMode(isDry) {
+  const changed = dry !== isDry || !$("mode").querySelector("button.on");
   dry = isDry;
-  $("m_dry").classList.toggle("on", isDry);
-  $("m_live").classList.toggle("on", !isDry);
+  $("m_dry").classList.toggle("on", isDry); $("m_live").classList.toggle("on", !isDry);
+  $("m_dry").setAttribute("aria-checked", isDry); $("m_live").setAttribute("aria-checked", !isDry);
   document.body.classList.toggle("live", !isDry);
+  if (changed) placeThumb();
 }
 
-function nextStep() {   // only the recommended next action gets the accent colour
-  ["b_goto", "b_snap", "b_pick"].forEach(id => $(id).classList.remove("next"));
-  if (chosen && chosen.in_box && !(last && last.preview)) $("b_pick").classList.add("next");
-  else $("b_snap").classList.add("next");
+function nextStep() {   // the recommended next action is the one ink-filled button
+  ["b_goto", "b_snap", "b_pick"].forEach(id => $(id).classList.remove("primary"));
+  if (chosen && chosen.in_box && !(last && last.preview)) $("b_pick").classList.add("primary");
+  else $("b_snap").classList.add("primary");
+}
+
+function render() {
+  if (!S) return;
+  const s = S;
+  $("status").className = "status " + (s.connected ? "ok" : "stop");
+  $("conn").textContent = s.connected ? t("connOk") : t("connBad");
+  setMode(s.dry_run);
+  busy = s.busy;
+  ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
+  $("b_pick").disabled = !!busy || !chosen || !chosen.in_box;
+  $("loading").classList.toggle("on", busy === "snap" || busy === "image");
+  const p = s.pose;
+  $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${fmt(p[k])}</b></div>`).join("") : "";
+  let cls, title, sub;
+  if (!s.connected) { cls = "stop"; title = t("actOff"); sub = t("actOffSub"); }
+  else if (busy) { cls = "busy"; [title, sub] = t("busy")[busy] || [busy, ""]; }
+  else if (s.cmd_reg === 0) { cls = "ok"; title = t("actIdle"); sub = t("actIdleSub"); }
+  else { cls = "warn"; title = t("actWait"); sub = t("actWaitSub"); }
+  $("activity").className = "card " + cls;
+  $("act_t").textContent = title; $("act_s").textContent = sub;
+  $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
+  const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
+  lg.textContent = (s.log || []).join("\n");
+  if (atEnd) lg.scrollTop = lg.scrollHeight;
 }
 
 async function refreshStatus() {
   try {
-    const s = await (await fetch("/api/status")).json();
-    $("dot").className = "dot " + (s.connected ? "ok" : "bad");
-    $("conn").textContent = s.connected ? t("connOk") : t("connBad");
-    setMode(s.dry_run);
-    busy = s.busy;
-    ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
-    $("b_pick").disabled = !!busy || !chosen || !chosen.in_box;
-    $("loading").classList.toggle("on", busy === "snap" || busy === "image");
-    const p = s.pose;
-    $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${p[k].toFixed(1)}</b></div>`).join("") : "";
-    const st = $("state");
-    if (!s.connected) st.innerHTML = `<span class="dot bad"></span><span style="color:var(--stop)">${t("connBad")}</span>`;
-    else if (busy) st.innerHTML = `<span class="dot" style="background:var(--accent)"></span><span>${t("running")} ${(t("busy")[busy] || busy)}</span>`;
-    else if (s.cmd_reg === 0) st.innerHTML = `<span class="dot ok"></span><span style="color:var(--ok)">${t("idle")}</span>`;
-    else st.innerHTML = `<span class="dot" style="background:var(--warn)"></span><span style="color:var(--warn)">${t("waiting")}</span>`;
-    $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
-    const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
-    lg.textContent = (s.log || []).join("\n");
-    if (atEnd) lg.scrollTop = lg.scrollHeight;
-    if (s.img_seq && s.img_seq !== shownSeq) { shownSeq = s.img_seq; loadLast(); }
+    S = await (await fetch("/api/status")).json();
+    render();
+    if (S.img_seq && S.img_seq !== shownSeq) { shownSeq = S.img_seq; loadLast(); }
   } catch (e) {
-    $("dot").className = "dot bad"; $("conn").textContent = t("guiDown");
+    $("status").className = "status stop"; $("conn").textContent = t("guiDown");
   }
 }
 
@@ -357,12 +414,13 @@ async function loadLast() {
   if (!j.jpg) return;
   last = j;
   chosen = j.dets && j.dets.length ? j.dets[0] : null;
-  img.onload = () => { draw(); $("s2").classList.add("done"); refreshStatus(); };
+  img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
 
-/* ---------------- drawing ---------------- */
+/* ---------------- drawing on the sheet ---------------- */
 let T = null;
+const C = { ok:"#1a9a43", stop:"#c10015", accent:"#1532ef", ink:"#141c2b" };
 function fit() {
   const cv = $("cv"), box = $("view").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(box.width * dpr); cv.height = Math.round(box.height * dpr);
@@ -371,38 +429,38 @@ function fit() {
 }
 const P = (u, v) => [T.ox + u * T.k, T.oy + v * T.k];
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function pill(ctx, x, y, w, h) { const r = h / 2; ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
-function rrect(ctx, x, y, w, h, r) {
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+function haloStroke(ctx, w, color, d, path) {   // white halo under a state-coloured line, so it reads on any photo
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = (w + 3) * d; path(); ctx.stroke();
+  ctx.strokeStyle = color; ctx.lineWidth = w * d; path(); ctx.stroke();
+  ctx.restore();
 }
 
 function brackets(ctx, b, color, d) {
-  const L = Math.min(b.w, b.h) * 0.26;
-  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
-  for (const pass of [0, 1]) {
-    ctx.strokeStyle = pass ? color : "rgba(0,0,0,.5)"; ctx.lineWidth = (pass ? 2.25 : 5) * d;
+  const L = Math.min(b.w, b.h) * 0.24;
+  haloStroke(ctx, 2.5, color, d, () => {
     ctx.beginPath();
     ctx.moveTo(b.x, b.y + L); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x + L, b.y);
     ctx.moveTo(b.x + b.w - L, b.y); ctx.lineTo(b.x + b.w, b.y); ctx.lineTo(b.x + b.w, b.y + L);
     ctx.moveTo(b.x + b.w, b.y + b.h - L); ctx.lineTo(b.x + b.w, b.y + b.h); ctx.lineTo(b.x + b.w - L, b.y + b.h);
     ctx.moveTo(b.x + L, b.y + b.h); ctx.lineTo(b.x, b.y + b.h); ctx.lineTo(b.x, b.y + b.h - L);
-    ctx.stroke();
-  }
-  ctx.restore();
+  });
 }
 
-// Labels sit beside the part, joined by a leader line; each takes the first free slot, so they never collide.
-function placeLabels(ctx, items, d) {
-  const placed = [], W = ctx.canvas.width, H = ctx.canvas.height, gap = 22 * d, pad = 8 * d;
-  ctx.font = `700 ${12.5 * d}px Manrope, system-ui, sans-serif`;
+// map-label chips beside each part, joined by a leader line; each takes the first free slot, so they never collide
+function placeLabels(ctx, items, d, avoid) {
+  const placed = [...avoid], W = ctx.canvas.width, H = ctx.canvas.height, gap = 20 * d, pad = 16 * d;
+  ctx.font = `700 ${14 * d}px Manrope, system-ui, sans-serif`;
   for (const it of items) {
-    const w = ctx.measureText(it.text).width + 30 * d, h = 26 * d, b = it.box;
+    const w = ctx.measureText(it.text).width + 34 * d, h = 30 * d, b = it.box;
     const cands = [
-      {x:b.x + b.w + gap, y:b.y - h - gap * .4, ax:b.x + b.w, ay:b.y},
-      {x:b.x - w - gap, y:b.y - h - gap * .4, ax:b.x, ay:b.y},
-      {x:b.x + b.w + gap, y:b.y + b.h + gap * .4, ax:b.x + b.w, ay:b.y + b.h},
-      {x:b.x - w - gap, y:b.y + b.h + gap * .4, ax:b.x, ay:b.y + b.h},
+      {x:b.x + b.w + gap, y:b.y - h * .5, ax:b.x + b.w, ay:b.y},
+      {x:b.x - w - gap, y:b.y - h * .5, ax:b.x, ay:b.y},
+      {x:b.x + b.w + gap, y:b.y + b.h - h * .5, ax:b.x + b.w, ay:b.y + b.h},
+      {x:b.x - w - gap, y:b.y + b.h - h * .5, ax:b.x, ay:b.y + b.h},
       {x:b.x + b.w / 2 - w / 2, y:b.y - h - gap, ax:b.x + b.w / 2, ay:b.y},
       {x:b.x + b.w / 2 - w / 2, y:b.y + b.h + gap, ax:b.x + b.w / 2, ay:b.y + b.h},
     ];
@@ -414,36 +472,31 @@ function placeLabels(ctx, items, d) {
     c = {...c, x:Math.max(pad, Math.min(c.x, W - w - pad)), y:Math.max(pad, Math.min(c.y, H - h - pad))};
     placed.push({x:c.x, y:c.y, w, h});
     const lx = Math.max(c.x, Math.min(c.ax, c.x + w)), ly = Math.max(c.y, Math.min(c.ay, c.y + h));
-    ctx.save(); ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3.5 * d;
-    ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(lx, ly); ctx.stroke();
-    ctx.strokeStyle = it.color; ctx.lineWidth = 1.5 * d;
-    ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(lx, ly); ctx.stroke();
-    ctx.fillStyle = "rgba(14,17,22,.88)"; rrect(ctx, c.x, c.y, w, h, 6 * d); ctx.fill();
-    ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(c.x + 12 * d, c.y + h / 2, 3.5 * d, 0, 7); ctx.fill();
-    ctx.fillStyle = "#eef0f3"; ctx.textBaseline = "middle"; ctx.fillText(it.text, c.x + 22 * d, c.y + h / 2 + .5 * d);
+    haloStroke(ctx, 1.5, it.color, d, () => { ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(lx, ly); });
+    ctx.save();
+    ctx.shadowColor = "rgba(20,28,43,.25)"; ctx.shadowBlur = 4 * d; ctx.shadowOffsetY = 1 * d;
+    ctx.fillStyle = "rgba(255,255,255,.92)"; pill(ctx, c.x, c.y, w, h); ctx.fill();
     ctx.restore();
+    ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(c.x + 14 * d, c.y + h / 2, 4 * d, 0, 7); ctx.fill();
+    ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; ctx.fillText(it.text, c.x + 24 * d, c.y + h / 2 + .5 * d);
   }
 }
 
-function reticle(ctx, cx, cy, d, s = 1) {
-  const r = 11 * d * s, g = 5 * d * s, L = 24 * d * s;
-  ctx.save(); ctx.lineCap = "round";
-  for (const pass of [0, 1]) {
-    ctx.strokeStyle = pass ? "#ffd21f" : "rgba(0,0,0,.55)"; ctx.lineWidth = (pass ? 2 : 4.5) * d * s;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
-    ctx.moveTo(cx - L, cy); ctx.lineTo(cx - r - g, cy); ctx.moveTo(cx + r + g, cy); ctx.lineTo(cx + L, cy);
-    ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy - r - g); ctx.moveTo(cx, cy + r + g); ctx.lineTo(cx, cy + L);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#ffd21f"; ctx.beginPath(); ctx.arc(cx, cy, 2.2 * d * s, 0, 7); ctx.fill();
-  ctx.restore();
+function reticle(ctx, cx, cy, d, s = 1) {   // the next stop uses the accent (data) hue
+  const r = 11 * s, g = 5 * s, L = 24 * s;
+  haloStroke(ctx, 2 * s, C.accent, d, () => {
+    ctx.beginPath(); ctx.arc(cx, cy, r * d, 0, 7);
+    ctx.moveTo(cx - L * d, cy); ctx.lineTo(cx - (r + g) * d, cy); ctx.moveTo(cx + (r + g) * d, cy); ctx.lineTo(cx + L * d, cy);
+    ctx.moveTo(cx, cy - L * d); ctx.lineTo(cx, cy - (r + g) * d); ctx.moveTo(cx, cy + (r + g) * d); ctx.lineTo(cx, cy + L * d);
+  });
+  ctx.fillStyle = C.accent; ctx.beginPath(); ctx.arc(cx, cy, 2.4 * d * s, 0, 7); ctx.fill();
 }
 
 function draw() {
   if (!last) return;
   const cv = $("cv"), ctx = cv.getContext("2d");
   $("empty").style.display = "none"; cv.classList.add("shown");
+  showTarget();   // place the target card first, so labels can avoid it
   fit();
   const d = T.dpr;
   ctx.clearRect(0, 0, cv.width, cv.height);
@@ -451,48 +504,50 @@ function draw() {
   ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
   const items = last.dets.map((det, i) => {
     const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by);
-    return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? "#3ddc84" : "#ff5a4e",
-            text:`#${i + 1}   ${det.x.toFixed(0)}, ${det.y.toFixed(0)} mm`};
+    return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? C.ok : C.stop,
+            text:`${i + 1}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)} mm`};
   });
   items.forEach(it => brackets(ctx, it.box, it.color, d));
   if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
-  placeLabels(ctx, items, d);
-  $("imgmeta").classList.add("on");
+  const vr = $("view").getBoundingClientRect(), tc = $("target");
+  const avoid = [{x:tc.offsetLeft * d, y:tc.offsetTop * d, w:tc.offsetWidth * d, h:tc.offsetHeight * d},
+                 {x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
+  placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
   $("m_count").textContent = t("parts")(last.dets.length);
-  $("m_prev").style.display = last.preview ? "" : "none";
-  drawZoom(); showTarget();
+  ["m_time", "m_count", "legend"].forEach(id => $(id).classList.add("on"));
+  $("m_prev").classList.toggle("on", !!last.preview); $("m_prev").style.display = last.preview ? "" : "none";
+  drawZoom();
 }
 
 function drawZoom() {
   const z = $("zoom"), ctx = z.getContext("2d");
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--view").trim() || "#0e1116";
-  ctx.fillRect(0, 0, z.width, z.height);
+  ctx.fillStyle = "#eef0f4"; ctx.fillRect(0, 0, z.width, z.height);
   if (!chosen || !last) return;
   const sImg = img.width / last.w, half = chosen.box ? Math.max(chosen.box[2], chosen.box[3]) * 0.75 : 160;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, (chosen.u - half) * sImg, (chosen.v - half) * sImg, 2 * half * sImg, 2 * half * sImg, 0, 0, z.width, z.height);
-  reticle(ctx, z.width / 2, z.height / 2, 1, 1.6);
+  reticle(ctx, z.width / 2, z.height / 2, 1, 1.4);
 }
 
 function showTarget() {
   const tags = [];
+  $("target").classList.toggle("on", !!last);
   if (!chosen) {
-    $("tx").textContent = "—"; $("ty").textContent = "—";
-    tags.push(`<span class="tag">${last ? t("tNoFind") : t("tNone")}</span>`);
+    $("tx").innerHTML = "—"; $("ty").innerHTML = "—";
     $("pickSub").textContent = t("pFirst");
   } else {
-    $("tx").textContent = chosen.x.toFixed(1); $("ty").textContent = chosen.y.toFixed(1);
+    $("tx").innerHTML = `${fmt(chosen.x)}<small>mm</small>`; $("ty").innerHTML = `${fmt(chosen.y)}<small>mm</small>`;
     tags.push(chosen.manual ? `<span class="tag">${t("tClicked")}</span>` : `<span class="tag ok">${t("tDetected")}</span>`);
-    tags.push(chosen.in_box ? `<span class="tag ok">${t("tIn")}</span>` : `<span class="tag bad">${t("tOut")}</span>`);
+    tags.push(chosen.in_box ? `<span class="tag ok">${t("tIn")}</span>` : `<span class="tag stop">${t("tOut")}</span>`);
     if (last.preview) tags.push(`<span class="tag warn">${t("tPreview")}</span>`);
-    $("pickSub").textContent = chosen.in_box ? t("pAt")(chosen.x.toFixed(0), chosen.y.toFixed(0)) : t("pOut");
+    $("pickSub").textContent = chosen.in_box ? t("pAt")(fmt(chosen.x, 0), fmt(chosen.y, 0)) : t("pOut");
   }
   $("tags").innerHTML = tags.join("");
   const dets = last ? last.dets : [];
   $("others").innerHTML = dets.length > 1 ? dets.map((dd, i) =>
-    `<button data-n="${i}" class="${chosen === dd ? "sel" : ""}">#${i + 1} · ${dd.x.toFixed(0)}, ${dd.y.toFixed(0)}</button>`).join("") : "";
-  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.n]; draw(); refreshStatus(); });
+    `<button data-n="${i}" class="${chosen === dd ? "sel" : ""}">${i + 1} · ${fmt(dd.x, 0)}, ${fmt(dd.y, 0)}</button>`).join("") : "";
+  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.n]; draw(); render(); });
   nextStep();
 }
 window.addEventListener("resize", () => { if (last) draw(); });
@@ -504,7 +559,7 @@ $("cv").addEventListener("click", async ev => {
   const u = ((ev.clientX - r.left) * T.dpr - T.ox) / T.k, v = ((ev.clientY - r.top) * T.dpr - T.oy) / T.k;
   if (u < 0 || v < 0 || u > last.w || v > last.h) return;
   const j = await post("/api/to_robot", {u, v});
-  if (j.ok) { chosen = {u, v, x:j.x, y:j.y, in_box:j.in_box, manual:true}; draw(); refreshStatus(); }
+  if (j.ok) { chosen = {u, v, x:j.x, y:j.y, in_box:j.in_box, manual:true}; draw(); render(); }
 });
 
 $("m_live").onclick = async () => {
@@ -512,20 +567,39 @@ $("m_live").onclick = async () => {
   await post("/api/dry_run", {on:false}); refreshStatus();
 };
 $("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on:true}); refreshStatus(); } };
-$("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("s1").classList.add("done"); refreshStatus(); });
+$("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("b_goto").classList.add("done"); refreshStatus(); });
 $("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
-$("b_pick").onclick = () => {
-  if (!chosen || !confirm(t("confirmPick")(chosen.x.toFixed(1), chosen.y.toFixed(1), dry))) return;
-  post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) $("s3").classList.add("done"); refreshStatus(); });
-};
+
+/* Pick is hold-to-confirm (1 s), as in the HoldTile: letting go early cancels it */
+let holdTimer = null;
+function holdStart(ev) {
+  const b = $("b_pick");
+  if (b.disabled || holdTimer || !chosen) return;
+  if (ev) ev.preventDefault();
+  b.classList.add("holding"); $("pickSub").textContent = t("pHold");
+  holdTimer = setTimeout(() => {
+    holdTimer = null; b.classList.remove("holding");
+    post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) b.classList.add("done"); refreshStatus(); });
+    showTarget();
+  }, 1000);
+}
+function holdEnd() {
+  if (!holdTimer) return;
+  clearTimeout(holdTimer); holdTimer = null; $("b_pick").classList.remove("holding"); showTarget();
+}
+$("b_pick").addEventListener("pointerdown", holdStart);
+["pointerup", "pointerleave", "pointercancel"].forEach(e => $("b_pick").addEventListener(e, holdEnd));
+$("b_pick").addEventListener("keydown", ev => { if (ev.key === "Enter" && !ev.repeat) holdStart(ev); });
+$("b_pick").addEventListener("keyup", ev => { if (ev.key === "Enter") holdEnd(); });
 
 async function stopSeq() {
+  holdEnd();
   await fetch("/api/stop", {method:"POST", body:"{}"}).catch(() => null);
   stoppedMsg = true;
-  $("stopmsg").textContent = t("stopped"); $("stopmsg").classList.add("hit");
+  $("stopnote").textContent = t("stopped"); $("stopnote").classList.add("hit");
   refreshStatus();
 }
 $("b_stop").onclick = stopSeq;
@@ -534,7 +608,7 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); }
 });
 
-applyTheme(); applyCopy(); setInterval(refreshStatus, 1000);
+applyContrast(); applyCopy(); refreshStatus(); setInterval(refreshStatus, 1000);
 </script>
 </body>
 </html>
