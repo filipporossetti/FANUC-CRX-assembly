@@ -68,7 +68,7 @@ Here it uses **Claude through the local Claude Code CLI**, with no API key and n
 The controller runs one generic program, PC_SERVER (`robot/PC_SERVER.md`),
 written once on the tablet. Everything else runs on the PC:
 
-    python gui/app.py          # open http://localhost:8800
+    .venv/bin/python gui/app.py --model data/models/gear.pt   # open http://localhost:8800 (without --model: blob detector)
 
 - starts in DRY RUN: commands are only written to the log
 - "Send to robot" turns sending on (PC_SERVER must be running in AUTO)

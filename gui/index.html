@@ -210,7 +210,7 @@
   <div class="sheet" id="view">
     <div id="empty"><span class="title" data-i="empty"></span><span class="caption" data-i="emptySub"></span></div>
     <canvas id="cv"></canvas>
-    <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
+    <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
     <div id="loading" data-i="loading"></div>
 </div>
@@ -283,8 +283,9 @@ const COPY = {
     loadLast:"Load the last photo",
     tDetected:"Detected", tClicked:"Chosen by hand", tIn:"In the work area", tOut:"Outside the work area",
     tPreview:"Preview photo. Take a real one first.",
-    stop:"Stop sequence", stopNote:"Esc or Space also work. The robot finishes its current move, then waits. To stop it at once, use Pause on the tablet or the E-stop.",
-    stopped:"Sequence stopped. The current move still finishes. To stop at once, use Pause or the E-stop.",
+    stop:"Stop", stopNote:"Esc or Space also work. The robot brakes on its path and PC_SERVER ends. This is a software stop: in an emergency use the E-stop.",
+    stopped:"Stopped. To continue, restart PC_SERVER on the tablet, then press Reset.",
+    stopFail:"The robot did not confirm the stop. Use the E-stop.", detector:"Detector",
     steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
@@ -311,8 +312,9 @@ const COPY = {
     loadLast:"Carica l'ultima foto",
     tDetected:"Rilevato", tClicked:"Scelto a mano", tIn:"Nell'area di lavoro", tOut:"Fuori dall'area di lavoro",
     tPreview:"Foto di anteprima. Scattane prima una vera.",
-    stop:"Ferma la sequenza", stopNote:"Funzionano anche Esc e Spazio. Il robot finisce il movimento in corso, poi aspetta. Per fermarlo subito usa Pausa sul tablet o l'arresto di emergenza.",
-    stopped:"Sequenza fermata. Il movimento in corso finisce comunque. Per fermarlo subito usa Pausa o l'arresto di emergenza.",
+    stop:"Ferma", stopNote:"Funzionano anche Esc e Spazio. Il robot frena lungo il percorso e PC_SERVER si chiude. È un arresto software: in emergenza usa l'arresto di emergenza.",
+    stopped:"Fermato. Per continuare riavvia PC_SERVER sul tablet, poi premi Reset.",
+    stopFail:"Il robot non ha confermato l'arresto. Usa l'arresto di emergenza.", detector:"Rilevatore",
     steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
@@ -347,7 +349,7 @@ function applyCopy() {
   $("b_log").textContent = $("logwrap").classList.contains("on") ? t("hideLog") : t("showLog");
   $("legend").innerHTML = t("legend").split(" · ").map((s, i) =>
     `<i style="background:${["#1a9a43", "#c10015", "#1532ef"][i]}"></i><span class="lg">${s}</span>`).join("");
-  if (stoppedMsg) $("stopnote").textContent = t("stopped");
+  if (stoppedMsg) $("stopnote").textContent = t(stoppedMsg);
   placeThumb();
   if (last) draw(); else showTarget();
   render();
@@ -541,6 +543,7 @@ function draw() {
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
   $("m_count").textContent = t("parts")(last.dets.length);
+  if (S && S.detector) { $("m_det").textContent = `${t("detector")}: ${S.detector === "blob" ? "blob" : "YOLO " + S.detector}`; $("m_det").classList.add("on"); }
   ["m_time", "m_count", "legend"].forEach(id => $(id).classList.add("on"));
   $("m_prev").classList.toggle("on", !!last.preview); $("m_prev").style.display = last.preview ? "" : "none";
   drawZoom();
@@ -615,9 +618,9 @@ async function doReset() {
 $("b_reset").onclick = doReset; $("b_reset2").onclick = doReset;
 
 async function stopSeq() {
-  await fetch("/api/stop", {method:"POST", body:"{}"}).catch(() => null);
-  stoppedMsg = true;
-  $("stopnote").textContent = t("stopped"); $("stopnote").classList.add("hit");
+  const r = await fetch("/api/stop", {method:"POST", body:"{}"}).then(x => x.json()).catch(() => null);
+  stoppedMsg = r && r.stopped ? "stopped" : "stopFail";
+  $("stopnote").textContent = t(stoppedMsg); $("stopnote").classList.add("hit");
   refreshStatus();
 }
 $("b_stop").onclick = stopSeq;

@@ -93,17 +93,33 @@ class Commander:
                            "Check the tablet for an alarm.")
 
     def stop(self):
-        """Stop the sequence: no further command is sent.
+        """Stop now: HOLD (the robot decelerates on its path and stops), then
+        ABORT ALL (PC_SERVER ends, so the move cannot be resumed by mistake).
 
-        The robot finishes the move it is doing (moves are short and slow) and
-        waits. This controller refuses HOLD/ABORT over the network
-        (HOST-238 "Protected KCL command", tested 2026-12-12), so the PC
-        cannot stop a move halfway: for that use the E-stop or Hold on the tablet.
+        Works because HOLD, PAUSE and ABORT were taken off the controller's list of
+        commands refused over HTTP ([HTTPKCL]CMDS[3,9,10], changed 2026-12-12; the
+        original list is in robot/backup/httpkcl_original.va). RUN, MOVE, CONTNUE,
+        STEP, EDIT... stay refused, so the network can stop the robot but not start it.
+
+        This is a software stop, not an emergency stop: for that use the E-stop.
+        Returns True if the controller accepted both commands.
         """
         self.cancel.set()
-        self.log("STOP SEQUENCE: no more commands will be sent. The current move finishes. "
-                 "To stop immediately: E-stop.")
-        return True
+        if self.dry_run:
+            self.log("[dry run] STOP: hold + abort all")
+            return True
+        ok = True
+        for kcl in ("hold", "abort%20all"):
+            try:
+                txt = self.robot.get(f"/KCL/{kcl}").text
+                if re.search(r"protected|HOST-238|cannot issue", txt, re.I):
+                    ok = False
+            except Exception as e:
+                self.log(f"STOP: {kcl} failed: {e}")
+                ok = False
+        self.log("STOP: robot held and PC_SERVER aborted. Restart PC_SERVER on the tablet to continue."
+                 if ok else "STOP could NOT be confirmed. Use the E-stop.")
+        return ok
 
     @staticmethod
     def _parse(stamp):

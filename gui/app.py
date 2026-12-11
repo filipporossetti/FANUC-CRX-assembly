@@ -40,6 +40,7 @@ class App:
         self.robot = self.cmd.robot
         self.cal = Calib.load(ROOT / "robot" / "calib.json")
         self.det = Detector(model)
+        self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
         self.lock = threading.Lock()
         self.last = None              # last image result
@@ -52,7 +53,8 @@ class App:
 
     # -- read-only status ---------------------------------------------------
     def status(self):
-        out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq}
+        out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
+               "detector": self.det_name}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
             blk = txt.split("CURRENT WORLD POSITION:")[1]
