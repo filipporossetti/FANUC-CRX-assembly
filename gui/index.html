@@ -203,7 +203,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let last = null, chosen = null, img = new Image(), wantImage = false, dry = true;
+let last = null, chosen = null, img = new Image(), shownSeq = -1, dry = true;
 
 async function post(path, body = {}) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -239,7 +239,7 @@ async function refreshStatus() {
     const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
     lg.textContent = (s.log || []).join("\n");
     if (atEnd) lg.scrollTop = lg.scrollHeight;
-    if (!busy && wantImage) { wantImage = false; loadLast(); }
+    if (s.img_seq && s.img_seq !== shownSeq) { shownSeq = s.img_seq; loadLast(); }
   } catch (e) {
     $("conn").innerHTML = `<span class="dot bad"></span>GUI server stopped`;
   }
@@ -395,8 +395,8 @@ $("m_live").onclick = async () => {
 $("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on: true}); refreshStatus(); } };
 
 $("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("s1").classList.add("done"); refreshStatus(); });
-$("b_snap").onclick = () => { wantImage = true; post("/api/snap").then(refreshStatus); };
-$("b_last").onclick = () => { wantImage = true; post("/api/image").then(refreshStatus); };
+$("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
+$("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 $("b_pick").onclick = () => {
@@ -415,7 +415,7 @@ document.addEventListener("keydown", ev => {
   if (ev.target.tagName === "INPUT") return;
   if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); }
 });
-refreshStatus(); loadLast(); setInterval(refreshStatus, 1000);
+refreshStatus(); setInterval(refreshStatus, 1000);
 </script>
 </body>
 </html>

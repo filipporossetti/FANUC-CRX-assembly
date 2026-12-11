@@ -41,6 +41,7 @@ class App:
         self.busy = None              # name of the running action
         self.lock = threading.Lock()
         self.last = None              # last image result
+        self.img_seq = 0              # bumped on every new image: the page reloads when it changes
 
     def log(self, msg):
         line = time.strftime("%H:%M:%S ") + str(msg)
@@ -49,7 +50,7 @@ class App:
 
     # -- read-only status ---------------------------------------------------
     def status(self):
-        out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:]}
+        out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
             blk = txt.split("CURRENT WORLD POSITION:")[1]
@@ -115,6 +116,8 @@ class App:
         self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
                      "scale": k, "preview": preview,
                      "dets": dets, "time": info.get("time"), "process": info.get("process")}
+        self.img_seq += 1
+        self.last["seq"] = self.img_seq
         self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
                  + (f", best at X={dets[0]['x']:.1f} Y={dets[0]['y']:.1f}" if dets else ""))
 
