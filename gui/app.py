@@ -128,6 +128,7 @@ class App:
         return c["work_x"][0] <= x <= c["work_x"][1] and c["work_y"][0] <= y <= c["work_y"][1]
 
     def snap(self):
+        self.cmd.goto_snap()          # always photograph from the calibrated position
         before = self.robot.status().get("ustick")
         self.cmd.snap()
         self.grab(None if self.cmd.dry_run else before)
@@ -149,6 +150,21 @@ class App:
         if path == "/api/stop":
             ok = c.stop()
             return {"ok": True, "stopped": ok}
+        if path == "/api/reset":
+            # after a collision or an error: end the GUI sequence and clear the pending command
+            c.cancel.set()
+            for _ in range(20):
+                if not self.busy:
+                    break
+                time.sleep(0.1)
+            self.busy = None
+            try:
+                c.clear_cmd()
+            except Exception as e:
+                self.log(f"reset: could not clear R[31]: {e}")
+            c.cancel.clear()
+            self.log("reset: GUI ready. On the tablet: RESET, abort PC_SERVER, lift the robot, start PC_SERVER again")
+            return {"ok": True}
         if path == "/api/cancel":
             c.cancel.set()
             self.log("cancel requested: stops after the current step (use the E-stop to stop now)")

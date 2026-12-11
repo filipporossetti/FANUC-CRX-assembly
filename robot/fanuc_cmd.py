@@ -84,6 +84,8 @@ class Commander:
         t0 = time.time()
         while time.time() - t0 < self.cfg.get("cmd_timeout_s", 60):
             time.sleep(poll)
+            if self.cancel.is_set():
+                raise RuntimeError("Sequence cancelled while waiting for the robot.")
             if self.state() == 0:
                 self.log(f"  done ({time.time() - t0:.1f}s)")
                 return
@@ -116,6 +118,16 @@ class Commander:
             return self._parse(m.group(1)) if m else None
         except Exception:
             return None
+
+    def clear_cmd(self):
+        """Clear a pending command (R[31]=0). It does not move the robot: PC_SERVER
+        only acts on a non-zero R[31], and resets it itself when a move ends."""
+        if self.dry_run:
+            self.log("[dry run] clear R[31]")
+            return
+        if self.state() != 0:
+            write_reg(self.robot, R_CMD, 0, real=False)
+            self.log("cleared the pending command (R[31]=0)")
 
     # -- higher level ------------------------------------------------------
     def goto_snap(self):

@@ -73,8 +73,9 @@
   .toggle[aria-checked="true"] .track::after { transform:translateX(16px); }
 
   /* ---------- sheet (camera) ---------- */
-  main { padding:0 0 var(--sp-5) var(--sp-5); min-height:0; }
-  .sheet { position:relative; height:100%; background:var(--map-unknown); border:1px solid var(--edge); border-radius:var(--r-sheet); overflow:hidden; }
+  main { padding:0 0 var(--sp-5) var(--sp-5); min-height:0; overflow:auto; display:flex; flex-direction:column; align-items:center; gap:var(--sp-4); }
+  .sheet { position:relative; width:min(100%, calc(52vh * 1272 / 1024)); aspect-ratio:1272 / 1024; flex:none;
+           background:var(--map-unknown); border:1px solid var(--edge); border-radius:var(--r-sheet); overflow:hidden; }
   #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; opacity:0; transition:opacity var(--t-sheet) linear; }
   #cv.shown { opacity:1; }
   #empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--sp-1); text-align:center; }
@@ -92,10 +93,10 @@
   .chip .lg { font-weight:500; color:var(--muted); margin-right:var(--sp-1); }
 
   /* target card floats over the sheet */
-  #target { position:absolute; left:var(--sp-4); bottom:var(--sp-4); width:440px; max-width:calc(100% - 2 * var(--sp-4));
-            background:var(--sheet); border-radius:var(--r-card); box-shadow:var(--shadow-popover); padding:var(--sp-4);
+  #target { width:min(100%, calc(52vh * 1272 / 1024)); flex:none;
+            background:var(--sheet); border-radius:var(--r-card); padding:var(--sp-4);
             display:grid; grid-template-columns:96px 1fr; gap:var(--sp-4); align-items:center;
-            opacity:0; transform:translateY(16px) scale(.97); transform-origin:bottom left; pointer-events:none;
+            opacity:0; transform:translateY(16px) scale(.97); transform-origin:top center; pointer-events:none;
             transition:opacity var(--t-sheet) linear, transform var(--t-sheet) var(--ease-settle); }
   #target.on { opacity:1; transform:none; pointer-events:auto; }
   #zoom { width:96px; height:96px; border-radius:var(--r-item); background:var(--map-unknown); display:block; }
@@ -108,6 +109,7 @@
   .tag.ok { background:var(--ok-soft); color:var(--ok); } .tag.stop { background:var(--stop-soft); color:var(--stop); }
   .tag.warn { background:var(--warn-soft); color:var(--warn); }
   #others { display:flex; gap:var(--sp-1); flex-wrap:wrap; grid-column:1 / -1; }
+  #target .xy b { font-size:28px; }
   #others:empty { display:none; }
   #others button { border:1px solid var(--control); background:var(--sheet); border-radius:var(--r-chip); height:var(--ctl-sm); padding:0 var(--sp-3);
                    cursor:pointer; font-weight:700; font-size:13px; }
@@ -133,6 +135,11 @@
   #activity.warn { background:var(--warn-soft); border-color:var(--warn-edge); } #activity.warn .label { color:var(--warn); }
   #activity.stop { background:var(--stop-soft); border-color:var(--stop-edge); } #activity.stop .label { color:var(--stop); }
   #activity.busy { background:var(--accent-soft); } #activity.busy .label { color:var(--accent); }
+  #recover { display:none; background:var(--warn-soft); border-color:var(--warn-edge); }
+  #recover.on { display:block; }
+  #recover > .label { color:var(--warn); }
+  .steps-list { margin:var(--sp-2) 0 var(--sp-3); padding-left:20px; font-size:15px; line-height:22px; }
+  .steps-list li { margin-bottom:var(--sp-1); }
   #livenote { display:none; background:var(--stop-soft); border-color:var(--stop-edge); color:var(--stop); font-weight:700; }
   body.live #livenote { display:block; }
 
@@ -206,6 +213,8 @@
     <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
     <div id="loading" data-i="loading"></div>
+</div>
+  </div>
     <div id="target">
       <canvas id="zoom" width="192" height="192"></canvas>
       <div>
@@ -213,8 +222,6 @@
         <div class="tags" id="tags"></div>
       </div>
       <div id="others"></div>
-    </div>
-  </div>
 </main>
 
 <aside>
@@ -223,15 +230,21 @@
     <div class="caption" id="stopnote" data-i="stopNote"></div>
   </div>
 
+  <div class="card" id="recover">
+    <span class="label" data-i="recT"></span>
+    <ol class="steps-list">
+      <li data-i="rec1"></li><li data-i="rec2"></li><li data-i="rec3"></li><li data-i="rec4"></li>
+    </ol>
+    <button class="btn" id="b_reset"><span class="txt"><span class="label" data-i="reset"></span><span class="caption" data-i="resetSub"></span></span></button>
+  </div>
   <div class="card" id="livenote" data-i="banner"></div>
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
 
   <div class="card">
     <h2 data-i="steps"></h2>
     <div class="stack">
-      <button class="btn" id="b_goto"><span class="n">1</span><span class="txt"><span class="label" data-i="s1"></span><span class="caption" data-i="s1sub"></span></span></button>
-      <button class="btn" id="b_snap"><span class="n">2</span><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
-      <button class="btn" id="b_pick" disabled><span class="fill"></span><span class="n">3</span><span class="txt"><span class="label" data-i="s3"></span><span class="caption" id="pickSub"></span></span></button>
+      <button class="btn" id="b_snap"><span class="n">1</span><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
+      <button class="btn" id="b_pick" disabled><span class="n">2</span><span class="txt"><span class="label" data-i="s3"></span><span class="caption" id="pickSub"></span></span></button>
       <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
     </div>
   </div>
@@ -242,13 +255,15 @@
       <button class="btn" id="b_open"><span class="label" data-i="open"></span></button>
       <button class="btn" id="b_close"><span class="label" data-i="close"></span></button>
     </div>
+    <h2 style="margin-top:var(--sp-4)" data-i="moveH"></h2>
+    <button class="btn" id="b_goto"><span class="txt"><span class="label" data-i="s1"></span><span class="caption" data-i="s1sub"></span></span></button>
   </div>
 
   <div class="card">
     <h2 data-i="where"></h2>
     <div class="kv" id="pose"></div>
     <div id="alarms"></div>
-    <div class="links"><button class="link" id="b_log"></button><button class="link" id="b_last" data-i="loadLast"></button></div>
+    <div class="links"><button class="link" id="b_log"></button><button class="link" id="b_last" data-i="loadLast"></button><button class="link" id="b_reset2" data-i="reset"></button></div>
     <div id="logwrap"><div id="log"></div></div>
   </div>
 </aside>
@@ -270,9 +285,13 @@ const COPY = {
     tPreview:"Preview photo. Take a real one first.",
     stop:"Stop sequence", stopNote:"Esc or Space also work. The robot finishes its current move, then waits. To stop it at once, use Pause on the tablet or the E-stop.",
     stopped:"Sequence stopped. The current move still finishes. To stop at once, use Pause or the E-stop.",
-    steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It finds the part",
-    s3:"Hold to pick", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
+    steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
+    s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
+    recT:"It stopped. To start again:",
+    rec1:"On the tablet press RESET.", rec2:"Abort PC_SERVER. Don't resume it, or it repeats the same move.",
+    rec3:"Move the robot up by hand, away from the part.", rec4:"Start PC_SERVER from the beginning, then press Reset here.",
+    reset:"Reset", resetSub:"Ends the sequence here and clears the pending command. It doesn't move the robot.",
     where:"Where it is", showLog:"Show the log", hideLog:"Hide the log",
     actIdle:"Ready", actIdleSub:"Waiting for a command.",
     actWait:"Waiting for PC_SERVER", actWaitSub:"Start it on the tablet, then try again.",
@@ -294,9 +313,13 @@ const COPY = {
     tPreview:"Foto di anteprima. Scattane prima una vera.",
     stop:"Ferma la sequenza", stopNote:"Funzionano anche Esc e Spazio. Il robot finisce il movimento in corso, poi aspetta. Per fermarlo subito usa Pausa sul tablet o l'arresto di emergenza.",
     stopped:"Sequenza fermata. Il movimento in corso finisce comunque. Per fermarlo subito usa Pausa o l'arresto di emergenza.",
-    steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Trova il pezzo",
-    s3:"Tieni premuto per prendere", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
+    steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
+    s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
+    recT:"Si è fermato. Per ripartire:",
+    rec1:"Sul tablet premi RESET.", rec2:"Interrompi PC_SERVER. Non riprenderlo, o ripete lo stesso movimento.",
+    rec3:"Solleva il robot a mano, lontano dal pezzo.", rec4:"Riavvia PC_SERVER dall'inizio, poi premi Reset qui.",
+    reset:"Reset", resetSub:"Chiude la sequenza qui e cancella il comando in sospeso. Non muove il robot.",
     where:"Dove si trova", showLog:"Mostra il log", hideLog:"Nascondi il log",
     actIdle:"Pronto", actIdleSub:"Aspetta un comando.",
     actWait:"In attesa di PC_SERVER", actWaitSub:"Avvialo sul tablet e riprova.",
@@ -369,7 +392,7 @@ function setMode(isDry) {
 }
 
 function nextStep() {   // the recommended next action is the one ink-filled button
-  ["b_goto", "b_snap", "b_pick"].forEach(id => $(id).classList.remove("primary"));
+  ["b_snap", "b_pick"].forEach(id => $(id).classList.remove("primary"));
   if (chosen && chosen.in_box && !(last && last.preview)) $("b_pick").classList.add("primary");
   else $("b_snap").classList.add("primary");
 }
@@ -394,6 +417,11 @@ function render() {
   $("activity").className = "card " + cls;
   $("act_t").textContent = title; $("act_s").textContent = sub;
   $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
+  const alarmText = (s.alarms || []).join(" ");
+  const lastLog = (s.log || []).slice(-1).join(" ");
+  if (/SYST-320|Contact|collision|SRVO|INTP|escape/i.test(alarmText) || /ERROR|timed out|No answer/i.test(lastLog)) recovering = true;
+  const stuck = s.connected && !busy && s.cmd_reg !== 0;   // a command was left half done (e.g. after a collision)
+  $("recover").classList.toggle("on", recovering || stuck);
   const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
   lg.textContent = (s.log || []).join("\n");
   if (atEnd) lg.scrollTop = lg.scrollHeight;
@@ -509,9 +537,7 @@ function draw() {
   });
   items.forEach(it => brackets(ctx, it.box, it.color, d));
   if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
-  const vr = $("view").getBoundingClientRect(), tc = $("target");
-  const avoid = [{x:tc.offsetLeft * d, y:tc.offsetTop * d, w:tc.offsetWidth * d, h:tc.offsetHeight * d},
-                 {x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
+  const avoid = [{x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
   $("m_count").textContent = t("parts")(last.dets.length);
@@ -567,36 +593,28 @@ $("m_live").onclick = async () => {
   await post("/api/dry_run", {on:false}); refreshStatus();
 };
 $("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on:true}); refreshStatus(); } };
-$("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("b_goto").classList.add("done"); refreshStatus(); });
+$("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
 $("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 
-/* Pick is hold-to-confirm (1 s), as in the HoldTile: letting go early cancels it */
-let holdTimer = null;
-function holdStart(ev) {
-  const b = $("b_pick");
-  if (b.disabled || holdTimer || !chosen) return;
-  if (ev) ev.preventDefault();
-  b.classList.add("holding"); $("pickSub").textContent = t("pHold");
-  holdTimer = setTimeout(() => {
-    holdTimer = null; b.classList.remove("holding");
-    post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) b.classList.add("done"); refreshStatus(); });
-    showTarget();
-  }, 1000);
+$("b_pick").onclick = () => {
+  if (!chosen) return;
+  post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) $("b_pick").classList.add("done"); refreshStatus(); });
+};
+
+/* Reset: after a collision or an error */
+let recovering = false;
+async function doReset() {
+  await post("/api/reset");
+  recovering = false; stoppedMsg = false;
+  $("stopnote").textContent = t("stopNote"); $("stopnote").classList.remove("hit");
+  refreshStatus();
 }
-function holdEnd() {
-  if (!holdTimer) return;
-  clearTimeout(holdTimer); holdTimer = null; $("b_pick").classList.remove("holding"); showTarget();
-}
-$("b_pick").addEventListener("pointerdown", holdStart);
-["pointerup", "pointerleave", "pointercancel"].forEach(e => $("b_pick").addEventListener(e, holdEnd));
-$("b_pick").addEventListener("keydown", ev => { if (ev.key === "Enter" && !ev.repeat) holdStart(ev); });
-$("b_pick").addEventListener("keyup", ev => { if (ev.key === "Enter") holdEnd(); });
+$("b_reset").onclick = doReset; $("b_reset2").onclick = doReset;
 
 async function stopSeq() {
-  holdEnd();
   await fetch("/api/stop", {method:"POST", body:"{}"}).catch(() => null);
   stoppedMsg = true;
   $("stopnote").textContent = t("stopped"); $("stopnote").classList.add("hit");
