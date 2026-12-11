@@ -2,91 +2,187 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>made-cobot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>made-cobot · pick</title>
 <style>
-  :root { --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e2e2dd;
-          --go:#1f6f43; --warn:#a15c00; --bad:#b3261e; --accent:#2457a6; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.4 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; align-items:center; gap:16px; padding:10px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0; }
-  .pill { padding:3px 10px; border-radius:99px; font-size:12px; font-weight:600; background:#eee; }
-  .pill.ok { background:#e3f1e8; color:var(--go); } .pill.bad { background:#f8e3e1; color:var(--bad); }
-  .pill.warn { background:#fbeed9; color:var(--warn); }
-  main { display:grid; grid-template-columns: 1fr 340px; gap:16px; padding:16px 18px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
-  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 10px; }
-  #view { position:relative; width:100%; background:#222; border-radius:8px; overflow:hidden; min-height:300px; }
-  #view canvas { width:100%; display:block; cursor:crosshair; }
-  #empty { color:#aaa; padding:120px 0; text-align:center; }
-  button { font:inherit; font-weight:600; padding:9px 12px; border-radius:8px; border:1px solid var(--line);
-           background:#fff; cursor:pointer; width:100%; margin-bottom:8px; }
-  button:hover:not(:disabled) { border-color:var(--accent); }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
-  button:disabled { opacity:.45; cursor:default; }
-  .row { display:flex; gap:8px; } .row button { flex:1; }
-  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-variant-numeric:tabular-nums; }
-  .kv span:nth-child(odd) { color:var(--mute); }
-  #log { font:12px/1.45 ui-monospace, Menlo, monospace; height:190px; overflow:auto; background:#fafaf8;
-         border:1px solid var(--line); border-radius:6px; padding:6px 8px; white-space:pre-wrap; }
-  .switch { display:flex; align-items:center; gap:8px; font-weight:600; }
-  .note { color:var(--mute); font-size:12px; margin:6px 0 0; }
-  #target { margin-top:10px; font-variant-numeric:tabular-nums; }
-  label.chk { display:flex; gap:6px; align-items:center; margin:4px 0 10px; color:var(--mute); }
-  #alarms div { color:var(--bad); font-size:12px; }
-  #b_stop { background:#d0021b; color:#fff; border:3px solid #8a0010; font-size:20px; padding:18px 12px;
-            letter-spacing:.06em; box-shadow:0 3px 0 #8a0010; }
-  #b_stop:active { transform:translateY(2px); box-shadow:0 1px 0 #8a0010; }
-  #stopmsg { font-size:12px; margin:-2px 0 10px; }
+  :root {
+    --bg:#f3f3f0; --panel:#ffffff; --ink:#1b1b19; --mute:#6f6f69; --line:#e1e1db;
+    --accent:#2457a6; --accent-soft:#e8eef8; --go:#1f7a47; --go-soft:#e2f2e8;
+    --warn:#9a5a00; --warn-soft:#fbefd9; --bad:#c0261c; --bad-soft:#fbe4e1;
+    --r:12px;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+         background:var(--bg); color:var(--ink); display:flex; flex-direction:column; }
+
+  /* ---------- top bar ---------- */
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px; background:var(--panel);
+           border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; font-weight:700; letter-spacing:-.01em; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#bbb; display:inline-block; margin-right:6px; }
+  .dot.ok { background:var(--go); } .dot.bad { background:var(--bad); }
+  #conn { font-size:13px; color:var(--mute); display:flex; align-items:center; }
+  .spacer { flex:1; }
+
+  /* mode switch: big, impossible to miss */
+  .mode { display:flex; border:2px solid var(--line); border-radius:999px; overflow:hidden; background:#f7f7f4; }
+  .mode button { border:0; background:transparent; font:inherit; font-weight:700; padding:10px 20px;
+                 cursor:pointer; color:var(--mute); }
+  .mode button.on.dry { background:var(--warn-soft); color:var(--warn); }
+  .mode button.on.live { background:var(--bad); color:#fff; }
+
+  #banner { display:none; background:var(--bad); color:#fff; text-align:center; font-weight:700;
+            padding:6px; font-size:14px; letter-spacing:.02em; }
+  body.live #banner { display:block; }
+  body.live header { border-bottom-color:var(--bad); }
+
+  /* ---------- layout ---------- */
+  main { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:18px; padding:18px 20px;
+         min-height:0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:16px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute);
+             margin:0 0 12px; font-weight:700; }
+  .left { display:flex; flex-direction:column; gap:18px; min-width:0; }
+  .right { display:flex; flex-direction:column; gap:18px; }
+
+  /* ---------- camera ---------- */
+  #view { position:relative; display:flex; align-items:center; justify-content:center;
+          background:#1e1e1c; border-radius:10px; height:46vh; min-height:280px; overflow:hidden; }
+  #cv { display:none; height:100%; max-width:100%; object-fit:contain; cursor:crosshair; }
+  #empty { color:#9a9a94; text-align:center; padding:20px; }
+  #empty b { color:#d8d8d2; display:block; font-size:16px; margin-bottom:4px; }
+  #loading { display:none; position:absolute; inset:0; background:rgba(20,20,18,.55); color:#fff;
+             align-items:center; justify-content:center; font-weight:600; }
+  .legend { display:flex; gap:16px; font-size:13px; color:var(--mute); margin-top:10px; flex-wrap:wrap; align-items:center; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+
+  /* ---------- target ---------- */
+  #target { display:flex; align-items:center; gap:22px; flex-wrap:wrap; }
+  .big-num { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+  .big-num small { font-size:13px; color:var(--mute); font-weight:600; margin-right:4px; }
+  #targetNote { color:var(--mute); font-size:13px; }
+
+  /* ---------- steps ---------- */
+  .step { display:flex; gap:12px; align-items:stretch; margin-bottom:10px; }
+  .num { flex:0 0 30px; height:30px; border-radius:50%; background:var(--accent-soft); color:var(--accent);
+         font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:9px; }
+  .step.done .num { background:var(--go-soft); color:var(--go); }
+  button.act { flex:1; font:inherit; font-weight:700; font-size:15px; text-align:left; padding:12px 14px;
+               border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--ink); }
+  button.act span { display:block; font-weight:500; font-size:12.5px; color:var(--mute); margin-top:2px; }
+  button.act:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
+  button.act.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.act.primary span { color:#dbe5f6; }
+  button.act.primary:hover:not(:disabled) { background:#1d4889; }
+  button.act:disabled { opacity:.4; cursor:default; }
+  label.chk { display:flex; gap:8px; align-items:center; margin:2px 0 0 42px; color:var(--mute); font-size:13px; }
+  .row { display:flex; gap:8px; }
+  .row button.act { text-align:center; }
+  button.small { font:inherit; font-size:13px; font-weight:600; padding:6px 10px; border-radius:8px;
+                 border:1px solid var(--line); background:#fff; cursor:pointer; color:var(--mute); }
+
+  /* ---------- stop ---------- */
+  #b_stop { width:100%; font:inherit; font-size:18px; font-weight:800; letter-spacing:.05em; color:#fff;
+            background:var(--bad); border:0; border-radius:10px; padding:16px; cursor:pointer;
+            box-shadow:0 3px 0 #87150e; }
+  #b_stop:active { transform:translateY(2px); box-shadow:0 1px 0 #87150e; }
+  #stopmsg { font-size:12.5px; color:var(--mute); margin-top:10px; }
+
+  /* ---------- status + log ---------- */
+  .kv { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px 12px; font-variant-numeric:tabular-nums; }
+  .kv div span { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em; }
+  .kv div b { font-size:15px; }
+  #state { margin-top:10px; font-size:13px; }
+  #alarms div { margin-top:6px; color:var(--bad); font-size:12.5px; background:var(--bad-soft);
+                border-radius:6px; padding:5px 8px; }
+  details summary { cursor:pointer; font-size:12px; text-transform:uppercase; letter-spacing:.06em;
+                    color:var(--mute); font-weight:700; }
+  #log { font:12px/1.5 ui-monospace, Menlo, monospace; max-height:180px; overflow:auto; margin-top:10px;
+         background:#fafaf7; border:1px solid var(--line); border-radius:8px; padding:8px 10px; white-space:pre-wrap; }
+  @media (max-width: 980px) { main { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <header>
   <h1>made-cobot · pick</h1>
-  <span id="conn" class="pill">…</span>
-  <span id="mode" class="pill warn">DRY RUN</span>
-  <span id="busy" class="pill" style="display:none"></span>
-  <span style="flex:1"></span>
-  <label class="switch"><input type="checkbox" id="send"> Send to robot</label>
+  <span id="conn"><span class="dot"></span>connecting…</span>
+  <span class="spacer"></span>
+  <div class="mode" role="group" aria-label="Mode">
+    <button id="m_dry" class="dry on">DRY RUN</button>
+    <button id="m_live" class="live">LIVE · moves robot</button>
+  </div>
 </header>
+<div id="banner">LIVE: commands move the robot. Keep a hand on Pause / E-stop.</div>
+
 <main>
-  <section class="card">
-    <h2>Camera</h2>
-    <div id="view"><div id="empty">No image yet: press "Snap + detect" or "Last image".</div><canvas id="cv" style="display:none"></canvas></div>
-    <p class="note">Green = detected part (in the work area), red = outside it. Click anywhere on the image to pick there instead.</p>
-    <div id="target"></div>
-  </section>
-  <aside>
-    <div class="card" style="margin-bottom:16px">
+  <div class="left">
+    <section class="card">
+      <h2>Camera</h2>
+      <div id="view">
+        <div id="empty"><b>No image yet</b>Press “Snap + detect”, or “Load last image”.</div>
+        <canvas id="cv"></canvas>
+        <div id="loading">Getting the picture…</div>
+      </div>
+      <div class="legend">
+        <span><i style="background:#2ecc71"></i>part found</span>
+        <span><i style="background:#e74c3c"></i>outside the work area</span>
+        <span><i style="background:#ffd200"></i>pick target</span>
+        <span>Click on the image to choose another target.</span>
+        <span class="spacer"></span>
+        <button class="small" id="b_last">Load last image</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Target</h2>
+      <div id="target">
+        <div class="big-num"><small>X</small><span id="tx">—</span></div>
+        <div class="big-num"><small>Y</small><span id="ty">—</span></div>
+        <div id="targetNote">No target yet.</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="right">
+    <section class="card">
       <button id="b_stop">■ STOP SEQUENCE</button>
-      <div id="stopmsg" class="note">Also Esc or Space. Stops sending commands: the robot finishes its current move, then waits. <b>To stop immediately: E-stop or Hold on the tablet</b> (the controller does not accept stop commands from the network).</div>
-    </div>
-    <div class="card">
-      <h2>Commands</h2>
-      <button id="b_goto">Go to snap position</button>
-      <button id="b_snap" class="primary">Snap + detect</button>
-      <button id="b_last">Last image (no robot command)</button>
-      <button id="b_pick" class="primary" disabled>Pick detected part</button>
-      <label class="chk"><input type="checkbox" id="back" checked> go back to snap position after the pick</label>
-      <div class="row"><button id="b_open">Gripper open</button><button id="b_close">Gripper close</button></div>
-      <button id="b_cancel" class="danger">Cancel sequence</button>
-      <p class="note">Cancel stops after the current step. To stop now, use the E-stop.</p>
-    </div>
-    <div class="card" style="margin-top:16px">
+      <div id="stopmsg">Esc or Space also work. The robot finishes its current move, then waits.
+        <b>To stop immediately: Pause on the tablet or E-stop.</b></div>
+    </section>
+
+    <section class="card">
+      <h2>Workflow</h2>
+      <div class="step" id="s1"><div class="num">1</div>
+        <button class="act" id="b_goto">Go to snap position<span>Joint move, 20 %</span></button></div>
+      <div class="step" id="s2"><div class="num">2</div>
+        <button class="act primary" id="b_snap">Snap + detect<span>Take a picture and find the part</span></button></div>
+      <div class="step" id="s3"><div class="num">3</div>
+        <button class="act primary" id="b_pick" disabled>Pick<span id="pickSub">Detect a part first</span></button></div>
+      <label class="chk"><input type="checkbox" id="back" checked> return to snap position after the pick</label>
+      <h2 style="margin-top:18px">Gripper</h2>
+      <div class="row">
+        <button class="act" id="b_open">Open</button>
+        <button class="act" id="b_close">Close</button>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Robot</h2>
       <div class="kv" id="pose"></div>
-      <div id="alarms" style="margin-top:8px"></div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Log</h2>
-      <div id="log"></div>
-    </div>
-  </aside>
+      <div id="state"></div>
+      <div id="alarms"></div>
+    </section>
+
+    <section class="card">
+      <details id="logbox"><summary>Log</summary><div id="log"></div></details>
+    </section>
+  </div>
 </main>
+
 <script>
 const $ = id => document.getElementById(id);
-let last = null, chosen = null, img = new Image();
+let last = null, chosen = null, img = new Image(), wantImage = false, dry = true;
 
 async function post(path, body = {}) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -95,37 +191,45 @@ async function post(path, body = {}) {
   return j;
 }
 
+function setMode(isDry) {
+  dry = isDry;
+  $("m_dry").classList.toggle("on", isDry);
+  $("m_live").classList.toggle("on", !isDry);
+  document.body.classList.toggle("live", !isDry);
+}
+
 async function refreshStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
-    $("conn").textContent = s.connected ? "robot connected" : "robot not reachable";
-    $("conn").className = "pill " + (s.connected ? "ok" : "bad");
-    $("mode").textContent = s.dry_run ? "DRY RUN" : "SENDING TO ROBOT";
-    $("mode").className = "pill " + (s.dry_run ? "warn" : "bad");
-    $("send").checked = !s.dry_run;
-    $("busy").style.display = s.busy ? "" : "none";
-    $("busy").textContent = s.busy ? "running: " + s.busy : "";
-    document.querySelectorAll("aside button:not(#b_cancel):not(#b_stop)").forEach(b => b.disabled = !!s.busy);
-    $("b_pick").disabled = !!s.busy || !chosen || !chosen.in_box;
+    $("conn").innerHTML = `<span class="dot ${s.connected ? "ok" : "bad"}"></span>` +
+      (s.connected ? "robot connected" : "robot not reachable");
+    setMode(s.dry_run);
+    const busy = !!s.busy;
+    ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = busy);
+    $("b_pick").disabled = busy || !chosen || !chosen.in_box;
+    $("loading").style.display = busy && (s.busy === "snap" || s.busy === "image") ? "flex" : "none";
     const p = s.pose;
-    $("pose").innerHTML = p ? ["X","Y","Z","W","P","R"].map(k => `<span>${k}</span><span>${p[k].toFixed(1)}</span>`).join("")
-      + `<span>Tool</span><span>${s.tool}</span><span>R[31]</span><span>${s.cmd_reg === 0 ? "0 (idle)" : s.cmd_reg + " (busy)"}</span>`
-      : `<span>—</span><span>${s.error || ""}</span>`;
+    $("pose").innerHTML = p ? ["X","Y","Z","W","P","R"].map(k => `<div><span>${k}</span><b>${p[k].toFixed(1)}</b></div>`).join("") : "";
+    $("state").innerHTML = !s.connected ? `<span style="color:var(--bad)">${s.error || "not reachable"}</span>`
+      : busy ? `<b style="color:var(--accent)">Running: ${s.busy}</b>`
+      : s.cmd_reg === 0 ? `<span style="color:var(--go)">● Idle, ready</span>`
+      : `<span style="color:var(--warn)">R[31]=${s.cmd_reg}: waiting for PC_SERVER (is it running?)</span>`;
     $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
     const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
     lg.textContent = (s.log || []).join("\n");
     if (atEnd) lg.scrollTop = lg.scrollHeight;
-    if (!s.busy && wantImage) { wantImage = false; loadLast(); }
-  } catch (e) { $("conn").textContent = "GUI server stopped"; $("conn").className = "pill bad"; }
+    if (!busy && wantImage) { wantImage = false; loadLast(); }
+  } catch (e) {
+    $("conn").innerHTML = `<span class="dot bad"></span>GUI server stopped`;
+  }
 }
-let wantImage = false;
 
 async function loadLast() {
   const j = await (await fetch("/api/last")).json();
   if (!j.jpg) return;
   last = j;
   chosen = j.dets && j.dets.length ? j.dets[0] : null;
-  img.onload = draw;
+  img.onload = () => { draw(); $("s2").classList.add("done"); refreshStatus(); };
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
 
@@ -135,25 +239,34 @@ function draw() {
   cv.width = img.width; cv.height = img.height;
   ctx.drawImage(img, 0, 0);
   const s = img.width / last.w;
-  ctx.lineWidth = 3; ctx.font = "bold 15px system-ui";
+  ctx.lineWidth = 3;
   for (const d of last.dets) {
     const [x, y, w, h] = d.box;
     ctx.strokeStyle = d.in_box ? "#2ecc71" : "#e74c3c";
     ctx.strokeRect(x * s, y * s, w * s, h * s);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fillText(`X ${d.x.toFixed(0)}  Y ${d.y.toFixed(0)}`, x * s, Math.max(14, y * s - 6));
   }
   if (chosen) {
-    ctx.strokeStyle = "#ffd200"; ctx.lineWidth = 3;
     const cx = chosen.u * s, cy = chosen.v * s;
-    ctx.beginPath(); ctx.moveTo(cx - 14, cy); ctx.lineTo(cx + 14, cy); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy + 14); ctx.stroke();
+    ctx.strokeStyle = "#ffd200"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx - 18, cy); ctx.lineTo(cx + 18, cy); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy + 18); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 7); ctx.stroke();
   }
-  $("target").innerHTML = chosen
-    ? `<b>Target:</b> X ${chosen.x.toFixed(1)} mm, Y ${chosen.y.toFixed(1)} mm ` +
-      (chosen.in_box ? "" : `<span style="color:var(--bad)">outside the work area, pick disabled</span>`) +
-      ` <span class="note">(image ${last.time || ""}, ${last.dets.length} part(s) found)</span>`
-    : `<span class="note">No part found in this image (${last.time || ""}). Click on the part to pick it anyway.</span>`;
-  $("b_pick").textContent = chosen && chosen.manual ? "Pick at clicked point" : "Pick detected part";
+  showTarget();
+}
+
+function showTarget() {
+  if (!chosen) {
+    $("tx").textContent = "—"; $("ty").textContent = "—";
+    $("targetNote").textContent = last ? `No part found (image ${last.time || ""}). Click on the part to target it.` : "No target yet.";
+    $("pickSub").textContent = "Detect a part first";
+    return;
+  }
+  $("tx").textContent = chosen.x.toFixed(1); $("ty").textContent = chosen.y.toFixed(1);
+  $("targetNote").innerHTML = (chosen.manual ? "clicked point" : "detected part") +
+    ` · mm, World · image ${last.time || ""}` +
+    (last.preview ? `<br><b style="color:var(--warn)">Low-resolution preview image (tablet Touch Up): take a real snap before picking.</b>` : "") +
+    (chosen.in_box ? "" : `<br><b style="color:var(--bad)">Outside the work area: pick disabled</b>`);
+  $("pickSub").textContent = chosen.in_box ? `at X ${chosen.x.toFixed(0)}, Y ${chosen.y.toFixed(0)} mm` : "target outside the work area";
 }
 
 $("cv").addEventListener("click", async ev => {
@@ -164,31 +277,35 @@ $("cv").addEventListener("click", async ev => {
   if (j.ok) { chosen = {u, v, x: j.x, y: j.y, in_box: j.in_box, manual: true}; draw(); refreshStatus(); }
 });
 
-$("send").addEventListener("change", async ev => {
-  if (ev.target.checked && !confirm("Commands will MOVE THE ROBOT.\n\nPC_SERVER must be running on the tablet, the area clear, and you at the E-stop.\n\nContinue?")) { ev.target.checked = false; return; }
-  await post("/api/dry_run", {on: !ev.target.checked}); refreshStatus();
-});
-$("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
+$("m_live").onclick = async () => {
+  if (!dry) return;
+  if (!confirm("LIVE mode: commands will MOVE THE ROBOT.\n\n• PC_SERVER running on the tablet\n• area clear\n• your hand on Pause / E-stop\n\nSwitch to LIVE?")) return;
+  await post("/api/dry_run", {on: false}); refreshStatus();
+};
+$("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on: true}); refreshStatus(); } };
+
+$("b_goto").onclick = () => post("/api/goto_snap").then(r => { if (r.ok) $("s1").classList.add("done"); refreshStatus(); });
 $("b_snap").onclick = () => { wantImage = true; post("/api/snap").then(refreshStatus); };
 $("b_last").onclick = () => { wantImage = true; post("/api/image").then(refreshStatus); };
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
-$("b_cancel").onclick = () => post("/api/cancel").then(refreshStatus);
 $("b_pick").onclick = () => {
   if (!chosen) return;
-  if (!confirm(`Pick at X ${chosen.x.toFixed(1)}, Y ${chosen.y.toFixed(1)} mm?`)) return;
+  if (!confirm(`Pick at X ${chosen.x.toFixed(1)}, Y ${chosen.y.toFixed(1)} mm?` + (dry ? "\n\n(DRY RUN: nothing will move)" : "\n\nThe robot will MOVE."))) return;
   post("/api/pick", {x: chosen.x, y: chosen.y, back: $("back").checked}).then(refreshStatus);
 };
-async function stopRobot() {
+
+async function stopSeq() {
   await fetch("/api/stop", {method: "POST", body: "{}"}).catch(() => null);
-  $("stopmsg").innerHTML = "<b style='color:var(--bad)'>Sequence stopped: no more commands. The current move finishes. To stop now: E-STOP.</b>";
+  $("stopmsg").innerHTML = "<b style='color:var(--bad)'>Sequence stopped: no more commands. The current move finishes. To stop now: Pause on the tablet or E-stop.</b>";
   refreshStatus();
 }
-$("b_stop").onclick = stopRobot;
+$("b_stop").onclick = stopSeq;
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopRobot(); }
+  if (ev.target.tagName === "INPUT") return;
+  if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); }
 });
-refreshStatus(); setInterval(refreshStatus, 1000);
+refreshStatus(); loadLast(); setInterval(refreshStatus, 1000);
 </script>
 </body>
 </html>

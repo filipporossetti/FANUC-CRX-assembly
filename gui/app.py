@@ -28,6 +28,7 @@ from detect import Detector  # noqa: E402
 
 PAGE = (Path(__file__).resolve().parent / "index.html").read_bytes()
 SNAPS = ROOT / "data" / "snaps"
+CAL_W = 1272  # width of the images the calibration was made on
 
 
 class App:
@@ -96,9 +97,15 @@ class App:
         SNAPS.mkdir(parents=True, exist_ok=True)
         img.save(SNAPS / time.strftime("%Y%m%d_%H%M%S.png"))
         gray = np.array(img)
+        # The calibration was made on full images (1272 x 1024). The tablet's Touch Up
+        # preview is smaller: scale pixel positions back to the calibration size.
+        k = CAL_W / img.width
+        preview = abs(k - 1) > 0.01
+        if preview:
+            self.log(f"WARNING: {img.width}x{img.height} preview image, not a full snap: coordinates scaled x{k:.2f}")
         dets = []
         for u, v, score, box in self.det(gray):
-            x, y = self.cal.to_robot(u, v)
+            x, y = self.cal.to_robot(u * k, v * k)
             dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
                          "in_box": self._inside(x, y)})
         small = img.copy()
@@ -106,6 +113,7 @@ class App:
         buf = io.BytesIO()
         small.save(buf, "JPEG", quality=85)
         self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
+                     "scale": k, "preview": preview,
                      "dets": dets, "time": info.get("time"), "process": info.get("process")}
         self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
                  + (f", best at X={dets[0]['x']:.1f} Y={dets[0]['y']:.1f}" if dets else ""))
@@ -157,7 +165,8 @@ class App:
                 x, y = float(body["x"]), float(body["y"])
             return self.run("pick", lambda: self.pick(x, y, bool(body.get("back"))))
         if path == "/api/to_robot":
-            x, y = self.cal.to_robot(float(body["u"]), float(body["v"]))
+            k = (self.last or {}).get("scale", 1.0)
+            x, y = self.cal.to_robot(float(body["u"]) * k, float(body["v"]) * k)
             return {"ok": True, "x": x, "y": y, "in_box": self._inside(x, y)}
         return {"ok": False, "error": "unknown"}
 
