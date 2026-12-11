@@ -172,8 +172,19 @@
                 font-size:13px; line-height:18px; font-weight:700; }
   .links { display:flex; gap:var(--sp-4); margin-top:var(--sp-2); }
   .link { border:0; background:transparent; padding:0; min-height:var(--ctl-sm); cursor:pointer; color:var(--accent); font-weight:700; }
-  #logwrap { display:none; } #logwrap.on { display:block; }
-  #log { font-size:13px; line-height:18px; max-height:220px; overflow:auto; white-space:pre-wrap; background:var(--frame);
+  .barbtn { border:1px solid var(--control); background:var(--sheet); border-radius:var(--r-ctl); height:var(--ctl-sm); padding:0 var(--sp-4);
+            cursor:pointer; font-weight:700; transition:transform var(--t-press) ease-out, background var(--t-quick) linear; }
+  .barbtn:active { transform:scale(.97); }
+  .barbtn[aria-expanded="true"] { background:var(--raised); }
+  .barbtn:disabled { color:var(--disabled); border-color:var(--edge); cursor:default; }
+  #logwin { position:fixed; top:calc(var(--bar) - 4px); right:calc(var(--rail) + 8px); width:560px; max-width:calc(100vw - var(--rail) - 40px); z-index:10;
+            background:var(--sheet); border-radius:var(--r-card); box-shadow:0 8px 24px rgba(var(--ink),.12); padding:var(--sp-4);
+            opacity:0; transform:scale(.96) translateY(-4px); transform-origin:top right; pointer-events:none;
+            transition:opacity var(--t-quick) linear, transform 220ms var(--ease-settle); }
+  #logwin.on { opacity:1; transform:none; pointer-events:auto; }
+  .loghead { display:flex; align-items:center; justify-content:space-between; margin-bottom:var(--sp-3); }
+  .loghead .barbtn { height:36px; }
+  #log { font-size:13px; line-height:18px; height:340px; overflow:auto; white-space:pre-wrap; background:var(--frame);
          border-radius:var(--r-item); padding:var(--sp-2) var(--sp-3); }
 
   @media (hover:hover) {
@@ -197,6 +208,8 @@
   <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="robot-name" data-i="app"></span></div>
   <span class="status" id="status"><i></i><span id="conn"></span></span>
   <span class="spacer"></span>
+  <button class="barbtn" id="b_last" data-i="loadLast"></button>
+  <button class="barbtn" id="b_log" aria-expanded="false" data-i="logBtn"></button>
   <div class="seg" id="mode" role="radiogroup">
     <span class="thumb"></span>
     <button id="m_dry" role="radio" data-i="dry"></button>
@@ -205,6 +218,11 @@
   <button class="textbtn" id="b_lang"><span data-l="it">IT</span> | <span data-l="en">EN</span></button>
   <button class="toggle" id="b_contrast" role="switch" aria-checked="false"><span class="track"></span><span data-i="contrast"></span></button>
 </header>
+
+<div id="logwin" role="dialog" aria-labelledby="logtitle">
+  <div class="loghead"><span class="label" id="logtitle" data-i="logTitle"></span><button class="barbtn" id="b_logclose" data-i="close"></button></div>
+  <div id="log"></div>
+</div>
 
 <main>
   <div class="sheet" id="view">
@@ -235,7 +253,6 @@
     <ol class="steps-list">
       <li data-i="rec1"></li><li data-i="rec2"></li><li data-i="rec3"></li><li data-i="rec4"></li>
     </ol>
-    <button class="btn" id="b_reset"><span class="txt"><span class="label" data-i="reset"></span><span class="caption" data-i="resetSub"></span></span></button>
   </div>
   <div class="card" id="livenote" data-i="banner"></div>
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
@@ -263,8 +280,10 @@
     <h2 data-i="where"></h2>
     <div class="kv" id="pose"></div>
     <div id="alarms"></div>
-    <div class="links"><button class="link" id="b_log"></button><button class="link" id="b_last" data-i="loadLast"></button><button class="link" id="b_reset2" data-i="reset"></button></div>
-    <div id="logwrap"><div id="log"></div></div>
+  </div>
+
+  <div class="card">
+    <button class="btn" id="b_reset"><span class="txt"><span class="label" data-i="reset"></span><span class="caption" data-i="resetSub"></span></span></button>
   </div>
 </aside>
 
@@ -280,7 +299,7 @@ const COPY = {
     empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
     previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
     legend:"Found · Outside the work area · Pick point",
-    loadLast:"Load the last photo",
+    loadLast:"Last photo", logBtn:"Log", logTitle:"Log",
     tDetected:"Detected", tClicked:"Chosen by hand", tIn:"In the work area", tOut:"Outside the work area",
     tPreview:"Preview photo. Take a real one first.",
     stop:"Stop", stopNote:"Esc or Space also work. The robot brakes on its path and PC_SERVER ends. This is a software stop: in an emergency use the E-stop.",
@@ -291,7 +310,7 @@ const COPY = {
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
     recT:"It stopped. To start again:",
     rec1:"On the tablet press RESET.", rec2:"Abort PC_SERVER. Don't resume it, or it repeats the same move.",
-    rec3:"Move the robot up by hand, away from the part.", rec4:"Start PC_SERVER from the beginning, then press Reset here.",
+    rec3:"Move the robot up by hand, away from the part.", rec4:"Start PC_SERVER from the beginning, then press Reset at the bottom of this column.",
     reset:"Reset", resetSub:"Ends the sequence here and clears the pending command. It doesn't move the robot.",
     where:"Where it is", showLog:"Show the log", hideLog:"Hide the log",
     actIdle:"Ready", actIdleSub:"Waiting for a command.",
@@ -309,7 +328,7 @@ const COPY = {
     empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
     previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
     legend:"Trovato · Fuori dall'area di lavoro · Punto di presa",
-    loadLast:"Carica l'ultima foto",
+    loadLast:"Ultima foto", logBtn:"Log", logTitle:"Log",
     tDetected:"Rilevato", tClicked:"Scelto a mano", tIn:"Nell'area di lavoro", tOut:"Fuori dall'area di lavoro",
     tPreview:"Foto di anteprima. Scattane prima una vera.",
     stop:"Ferma", stopNote:"Funzionano anche Esc e Spazio. Il robot frena lungo il percorso e PC_SERVER si chiude. È un arresto software: in emergenza usa l'arresto di emergenza.",
@@ -320,7 +339,7 @@ const COPY = {
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
     recT:"Si è fermato. Per ripartire:",
     rec1:"Sul tablet premi RESET.", rec2:"Interrompi PC_SERVER. Non riprenderlo, o ripete lo stesso movimento.",
-    rec3:"Solleva il robot a mano, lontano dal pezzo.", rec4:"Riavvia PC_SERVER dall'inizio, poi premi Reset qui.",
+    rec3:"Solleva il robot a mano, lontano dal pezzo.", rec4:"Riavvia PC_SERVER dall'inizio, poi premi Reset in fondo a questa colonna.",
     reset:"Reset", resetSub:"Chiude la sequenza qui e cancella il comando in sospeso. Non muove il robot.",
     where:"Dove si trova", showLog:"Mostra il log", hideLog:"Nascondi il log",
     actIdle:"Pronto", actIdleSub:"Aspetta un comando.",
@@ -346,7 +365,6 @@ function applyCopy() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
   document.querySelectorAll("#b_lang span").forEach(s => s.classList.toggle("on", s.dataset.l === lang));
-  $("b_log").textContent = $("logwrap").classList.contains("on") ? t("hideLog") : t("showLog");
   $("legend").innerHTML = t("legend").split(" · ").map((s, i) =>
     `<i style="background:${["#1a9a43", "#c10015", "#1532ef"][i]}"></i><span class="lg">${s}</span>`).join("");
   if (stoppedMsg) $("stopnote").textContent = t(stoppedMsg);
@@ -365,7 +383,13 @@ function applyContrast() {
 })();
 $("b_lang").onclick = () => { lang = lang === "en" ? "it" : "en"; localStorage.setItem("lang", lang); applyCopy(); };
 $("b_contrast").onclick = () => { contrast = contrast === "high" ? "normal" : "high"; localStorage.setItem("contrast", contrast); applyContrast(); };
-$("b_log").onclick = () => { $("logwrap").classList.toggle("on"); applyCopy(); };
+function setLog(open) {
+  $("logwin").classList.toggle("on", open); $("b_log").setAttribute("aria-expanded", open);
+  if (open) { const lg = $("log"); lg.scrollTop = lg.scrollHeight; }
+}
+$("b_log").onclick = ev => { ev.stopPropagation(); setLog(!$("logwin").classList.contains("on")); };
+$("b_logclose").onclick = () => setLog(false);
+document.addEventListener("click", ev => { if (!$("logwin").contains(ev.target) && ev.target !== $("b_log")) setLog(false); });
 
 /* Segmented thumb: measured from the selected option, slides on change */
 function placeThumb() {
@@ -615,7 +639,7 @@ async function doReset() {
   $("stopnote").textContent = t("stopNote"); $("stopnote").classList.remove("hit");
   refreshStatus();
 }
-$("b_reset").onclick = doReset; $("b_reset2").onclick = doReset;
+$("b_reset").onclick = doReset;
 
 async function stopSeq() {
   const r = await fetch("/api/stop", {method:"POST", body:"{}"}).then(x => x.json()).catch(() => null);
@@ -630,6 +654,7 @@ document.addEventListener("keydown", ev => {
 });
 
 applyContrast(); applyCopy(); refreshStatus(); setInterval(refreshStatus, 1000);
+if (QS.get("log")) setLog(true);
 </script>
 </body>
 </html>
