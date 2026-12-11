@@ -99,18 +99,44 @@ class Commander:
         physical E-stop stays the real one.
         """
         self.cancel.set()
+        t_robot = self._robot_clock()
         results = []
         for kcl in ("hold", "abort%20all"):
             try:
                 r = self.robot.s.get(f"{self.robot.base}/KCLDO/{kcl}", timeout=3)
                 txt = r.text.lower()
-                # The controller answers HTTP 200 even when it refuses: look for an error in the text.
-                ok = r.status_code == 200 and not any(w in txt for w in ("error", "protected", "unauthor", "not allowed"))
-                results.append((kcl.replace("%20", " "), ok, r.status_code if ok else re.sub(r"<[^>]*>|\s+", " ", r.text).strip()[:80]))
+                # The controller answers 200/204 even when it refuses: look for an error in the text.
+                ok = r.status_code in (200, 204) and not any(w in txt for w in ("error", "protected", "unauthor"))
+                results.append((kcl.replace("%20", " "), ok, r.status_code))
             except Exception as e:
                 results.append((kcl.replace("%20", " "), False, str(e)[:80]))
+        # A refused command still answers 204 but logs HOST-238: look for one logged since we sent.
+        time.sleep(0.5)
+        try:
+            log = re.sub(r"<[^>]*>", "", self.robot.get("/md/errall.ls").text)
+            for line in log.split("ERRALL.LS")[-1].splitlines()[1:20]:
+                m = re.search(r"(\d{2}-[A-Z]{3}-\d{2} \d{2}:\d{2}:\d{2})", line)
+                if m and "HOST-238" in line and (t_robot is None or self._parse(m.group(1)) >= t_robot):
+                    results = [(k, False, "refused (HOST-238 Protected KCL command)") for k, _, _ in results]
+                    break
+        except Exception as e:
+            results = [(k, False, f"could not check alarm log: {e}") for k, _, _ in results]
         self.log("STOP sent: " + ", ".join(f"{k} {'OK' if ok else 'FAILED (' + str(c) + ')'}" for k, ok, c in results))
         return all(ok for _, ok, _ in results)
+
+    @staticmethod
+    def _parse(stamp):
+        import datetime
+        return datetime.datetime.strptime(stamp.title(), "%d-%b-%y %H:%M:%S")
+
+    def _robot_clock(self):
+        """Controller time, from the alarm log header (its clock differs from the PC's)."""
+        try:
+            log = re.sub(r"<[^>]*>", "", self.robot.get("/md/errall.ls").text)
+            m = re.search(r"ERRALL\.LS.*?(\d{2}-[A-Z]{3}-\d{2} \d{2}:\d{2}:\d{2})", log)
+            return self._parse(m.group(1)) if m else None
+        except Exception:
+            return None
 
     # -- higher level ------------------------------------------------------
     def goto_snap(self):
