@@ -7,3 +7,15 @@ timeout_s: 5
 # Set from the calibration points; targets outside are refused.
 plate_x: [5, 270]     # calibration points 34..242 + 30 mm margin
 plate_y: [-695, -410]  # calibration points -667..-439 + 30 mm margin
+
+# --- Remote commands (robot/fanuc_cmd.py, gui/) ---------------------------
+# Poses in World (User Frame 0), tool 1 (gripper). X Y Z mm, W P R deg.
+snap_pose: [340.39, -478.88, 476.17, -89.51, 0.76, -83.03]   # PHYSICAI P[1] converted from UF4
+pick_wpr: [-177.51, 0.53, -71.35]   # gripper vertical, taught in PHYSICAI P[5]
+pick_z: -113.0                      # tool point height when gripping (PHYSICAI P[5])
+approach_mm: 60                     # stop this far above the part before going down
+# Every move target must be inside this box (World, mm), or it is refused.
+work_x: [0, 360]
+work_y: [-700, -400]
+work_z: [-115, 500]
+cmd_timeout_s: 60

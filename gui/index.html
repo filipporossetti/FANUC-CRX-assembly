@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>made-cobot</title>
+<style>
+  :root { --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e2e2dd;
+          --go:#1f6f43; --warn:#a15c00; --bad:#b3261e; --accent:#2457a6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  .pill { padding:3px 10px; border-radius:99px; font-size:12px; font-weight:600; background:#eee; }
+  .pill.ok { background:#e3f1e8; color:var(--go); } .pill.bad { background:#f8e3e1; color:var(--bad); }
+  .pill.warn { background:#fbeed9; color:var(--warn); }
+  main { display:grid; grid-template-columns: 1fr 340px; gap:16px; padding:16px 18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 10px; }
+  #view { position:relative; width:100%; background:#222; border-radius:8px; overflow:hidden; min-height:300px; }
+  #view canvas { width:100%; display:block; cursor:crosshair; }
+  #empty { color:#aaa; padding:120px 0; text-align:center; }
+  button { font:inherit; font-weight:600; padding:9px 12px; border-radius:8px; border:1px solid var(--line);
+           background:#fff; cursor:pointer; width:100%; margin-bottom:8px; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { background:#fff; color:var(--bad); border-color:var(--bad); }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:8px; } .row button { flex:1; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-variant-numeric:tabular-nums; }
+  .kv span:nth-child(odd) { color:var(--mute); }
+  #log { font:12px/1.45 ui-monospace, Menlo, monospace; height:190px; overflow:auto; background:#fafaf8;
+         border:1px solid var(--line); border-radius:6px; padding:6px 8px; white-space:pre-wrap; }
+  .switch { display:flex; align-items:center; gap:8px; font-weight:600; }
+  .note { color:var(--mute); font-size:12px; margin:6px 0 0; }
+  #target { margin-top:10px; font-variant-numeric:tabular-nums; }
+  label.chk { display:flex; gap:6px; align-items:center; margin:4px 0 10px; color:var(--mute); }
+  #alarms div { color:var(--bad); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>made-cobot · pick</h1>
+  <span id="conn" class="pill">…</span>
+  <span id="mode" class="pill warn">DRY RUN</span>
+  <span id="busy" class="pill" style="display:none"></span>
+  <span style="flex:1"></span>
+  <label class="switch"><input type="checkbox" id="send"> Send to robot</label>
+</header>
+<main>
+  <section class="card">
+    <h2>Camera</h2>
+    <div id="view"><div id="empty">No image yet: press "Snap + detect" or "Last image".</div><canvas id="cv" style="display:none"></canvas></div>
+    <p class="note">Green = detected part (in the work area), red = outside it. Click anywhere on the image to pick there instead.</p>
+    <div id="target"></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>Commands</h2>
+      <button id="b_goto">Go to snap position</button>
+      <button id="b_snap" class="primary">Snap + detect</button>
+      <button id="b_last">Last image (no robot command)</button>
+      <button id="b_pick" class="primary" disabled>Pick detected part</button>
+      <label class="chk"><input type="checkbox" id="back" checked> go back to snap position after the pick</label>
+      <div class="row"><button id="b_open">Gripper open</button><button id="b_close">Gripper close</button></div>
+      <button id="b_cancel" class="danger">Cancel sequence</button>
+      <p class="note">Cancel stops after the current step. To stop now, use the E-stop.</p>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Robot</h2>
+      <div class="kv" id="pose"></div>
+      <div id="alarms" style="margin-top:8px"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let last = null, chosen = null, img = new Image();
+
+async function post(path, body = {}) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!j.ok && j.error) alert(j.error);
+  return j;
+}
+
+async function refreshStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    $("conn").textContent = s.connected ? "robot connected" : "robot not reachable";
+    $("conn").className = "pill " + (s.connected ? "ok" : "bad");
+    $("mode").textContent = s.dry_run ? "DRY RUN" : "SENDING TO ROBOT";
+    $("mode").className = "pill " + (s.dry_run ? "warn" : "bad");
+    $("send").checked = !s.dry_run;
+    $("busy").style.display = s.busy ? "" : "none";
+    $("busy").textContent = s.busy ? "running: " + s.busy : "";
+    document.querySelectorAll("aside button:not(#b_cancel)").forEach(b => b.disabled = !!s.busy);
+    $("b_pick").disabled = !!s.busy || !chosen || !chosen.in_box;
+    const p = s.pose;
+    $("pose").innerHTML = p ? ["X","Y","Z","W","P","R"].map(k => `<span>${k}</span><span>${p[k].toFixed(1)}</span>`).join("")
+      + `<span>Tool</span><span>${s.tool}</span><span>R[31]</span><span>${s.cmd_reg === 0 ? "0 (idle)" : s.cmd_reg + " (busy)"}</span>`
+      : `<span>—</span><span>${s.error || ""}</span>`;
+    $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
+    const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
+    lg.textContent = (s.log || []).join("\n");
+    if (atEnd) lg.scrollTop = lg.scrollHeight;
+    if (!s.busy && wantImage) { wantImage = false; loadLast(); }
+  } catch (e) { $("conn").textContent = "GUI server stopped"; $("conn").className = "pill bad"; }
+}
+let wantImage = false;
+
+async function loadLast() {
+  const j = await (await fetch("/api/last")).json();
+  if (!j.jpg) return;
+  last = j;
+  chosen = j.dets && j.dets.length ? j.dets[0] : null;
+  img.onload = draw;
+  img.src = "data:image/jpeg;base64," + j.jpg;
+}
+
+function draw() {
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  $("empty").style.display = "none"; cv.style.display = "block";
+  cv.width = img.width; cv.height = img.height;
+  ctx.drawImage(img, 0, 0);
+  const s = img.width / last.w;
+  ctx.lineWidth = 3; ctx.font = "bold 15px system-ui";
+  for (const d of last.dets) {
+    const [x, y, w, h] = d.box;
+    ctx.strokeStyle = d.in_box ? "#2ecc71" : "#e74c3c";
+    ctx.strokeRect(x * s, y * s, w * s, h * s);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText(`X ${d.x.toFixed(0)}  Y ${d.y.toFixed(0)}`, x * s, Math.max(14, y * s - 6));
+  }
+  if (chosen) {
+    ctx.strokeStyle = "#ffd200"; ctx.lineWidth = 3;
+    const cx = chosen.u * s, cy = chosen.v * s;
+    ctx.beginPath(); ctx.moveTo(cx - 14, cy); ctx.lineTo(cx + 14, cy); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy + 14); ctx.stroke();
+  }
+  $("target").innerHTML = chosen
+    ? `<b>Target:</b> X ${chosen.x.toFixed(1)} mm, Y ${chosen.y.toFixed(1)} mm ` +
+      (chosen.in_box ? "" : `<span style="color:var(--bad)">outside the work area, pick disabled</span>`) +
+      ` <span class="note">(image ${last.time || ""}, ${last.dets.length} part(s) found)</span>`
+    : `<span class="note">No part found in this image (${last.time || ""}). Click on the part to pick it anyway.</span>`;
+  $("b_pick").textContent = chosen && chosen.manual ? "Pick at clicked point" : "Pick detected part";
+}
+
+$("cv").addEventListener("click", async ev => {
+  if (!last) return;
+  const r = ev.target.getBoundingClientRect();
+  const u = (ev.clientX - r.left) / r.width * last.w, v = (ev.clientY - r.top) / r.height * last.h;
+  const j = await post("/api/to_robot", {u, v});
+  if (j.ok) { chosen = {u, v, x: j.x, y: j.y, in_box: j.in_box, manual: true}; draw(); refreshStatus(); }
+});
+
+$("send").addEventListener("change", async ev => {
+  if (ev.target.checked && !confirm("Commands will MOVE THE ROBOT.\n\nPC_SERVER must be running on the tablet, the area clear, and you at the E-stop.\n\nContinue?")) { ev.target.checked = false; return; }
+  await post("/api/dry_run", {on: !ev.target.checked}); refreshStatus();
+});
+$("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
+$("b_snap").onclick = () => { wantImage = true; post("/api/snap").then(refreshStatus); };
+$("b_last").onclick = () => { wantImage = true; post("/api/image").then(refreshStatus); };
+$("b_open").onclick = () => post("/api/open").then(refreshStatus);
+$("b_close").onclick = () => post("/api/close").then(refreshStatus);
+$("b_cancel").onclick = () => post("/api/cancel").then(refreshStatus);
+$("b_pick").onclick = () => {
+  if (!chosen) return;
+  if (!confirm(`Pick at X ${chosen.x.toFixed(1)}, Y ${chosen.y.toFixed(1)} mm?`)) return;
+  post("/api/pick", {x: chosen.x, y: chosen.y, back: $("back").checked}).then(refreshStatus);
+};
+refreshStatus(); setInterval(refreshStatus, 1000);
+</script>
+</body>
+</html>

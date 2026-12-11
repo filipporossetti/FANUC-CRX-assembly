@@ -1,0 +1,203 @@
+"""Local web GUI: snap, see the detection, pick. Runs on the PC, talks to PC_SERVER.
+
+    python gui/app.py            # then open http://localhost:8800
+    python gui/app.py --model gear.pt
+
+Starts in DRY RUN: commands are only printed in the log. Turn on
+"Send to robot" in the page when PC_SERVER is running and you are at the robot.
+"""
+
+import argparse
+import base64
+import io
+import json
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "robot"), str(ROOT / "policy")]
+import fanuc_cmd  # noqa: E402
+from calib import Calib  # noqa: E402
+from detect import Detector  # noqa: E402
+
+PAGE = (Path(__file__).resolve().parent / "index.html").read_bytes()
+SNAPS = ROOT / "data" / "snaps"
+
+
+class App:
+    def __init__(self, model=None):
+        self.logs = []
+        self.cmd = fanuc_cmd.load(dry_run=True, log=self.log)
+        self.robot = self.cmd.robot
+        self.cal = Calib.load(ROOT / "robot" / "calib.json")
+        self.det = Detector(model)
+        self.busy = None              # name of the running action
+        self.lock = threading.Lock()
+        self.last = None              # last image result
+
+    def log(self, msg):
+        line = time.strftime("%H:%M:%S ") + str(msg)
+        print(line, flush=True)
+        self.logs = (self.logs + [line])[-200:]
+
+    # -- read-only status ---------------------------------------------------
+    def status(self):
+        out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:]}
+        try:
+            txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
+            blk = txt.split("CURRENT WORLD POSITION:")[1]
+            out["pose"] = {k: float(re.search(rf"{k}:\s*(-?[\d.]+)", blk).group(1)) for k in "XYZWPR"}
+            m = re.search(r"Tool #:\s*(\d+)", txt)
+            out["tool"] = int(m.group(1)) if m else None
+            out["cmd_reg"] = self.cmd.state()
+            al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
+            al = al.split("ERRACT.LS")[-1].splitlines()[1:]
+            out["alarms"] = [re.sub(r'\s+', ' ', a.replace('"', '')).strip() for a in al if a.strip()][:4]
+            out["connected"] = True
+        except Exception as e:
+            out["connected"] = False
+            out["error"] = str(e).split("(Caused")[0][:160]
+        return out
+
+    # -- actions (one at a time, in a thread) ---------------------------------
+    def run(self, name, fn):
+        with self.lock:
+            if self.busy:
+                return {"ok": False, "error": f"busy: {self.busy}"}
+            self.busy = name
+            self.cmd.cancel.clear()
+
+        def work():
+            try:
+                fn()
+            except Exception as e:
+                self.log(f"ERROR in {name}: {e}")
+
+            finally:
+                self.busy = None
+        threading.Thread(target=work, daemon=True).start()
+        return {"ok": True}
+
+    def grab(self, after_ustick=None):
+        if after_ustick is not None:
+            info = self.robot.wait_new_snap(after_ustick, timeout=30)
+            if info is None:
+                raise TimeoutError("no new picture from the robot within 30 s")
+        else:
+            info = self.robot.status()
+        self.log("downloading image…")
+        img = self.robot.image(info)
+        SNAPS.mkdir(parents=True, exist_ok=True)
+        img.save(SNAPS / time.strftime("%Y%m%d_%H%M%S.png"))
+        gray = np.array(img)
+        dets = []
+        for u, v, score, box in self.det(gray):
+            x, y = self.cal.to_robot(u, v)
+            dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
+                         "in_box": self._inside(x, y)})
+        small = img.copy()
+        small.thumbnail((800, 800))
+        buf = io.BytesIO()
+        small.save(buf, "JPEG", quality=85)
+        self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
+                     "dets": dets, "time": info.get("time"), "process": info.get("process")}
+        self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
+                 + (f", best at X={dets[0]['x']:.1f} Y={dets[0]['y']:.1f}" if dets else ""))
+
+    def _inside(self, x, y):
+        c = self.cmd.cfg
+        return c["work_x"][0] <= x <= c["work_x"][1] and c["work_y"][0] <= y <= c["work_y"][1]
+
+    def snap(self):
+        before = self.robot.status().get("ustick")
+        self.cmd.snap()
+        self.grab(None if self.cmd.dry_run else before)
+
+    def pick(self, x, y, back):
+        self.log(f"pick at X={x:.1f} Y={y:.1f}")
+        self.cmd.pick(x, y)
+        if back:
+            self.cmd.goto_snap()
+
+    def handle(self, path, body):
+        c = self.cmd
+        if path == "/api/dry_run":
+            if self.busy:
+                return {"ok": False, "error": "wait for the current action"}
+            c.dry_run = bool(body.get("on"))
+            self.log("DRY RUN on: nothing is sent" if c.dry_run else "SEND TO ROBOT on: commands move the robot")
+            return {"ok": True}
+        if path == "/api/cancel":
+            c.cancel.set()
+            self.log("cancel requested: stops after the current step (use the E-stop to stop now)")
+            return {"ok": True}
+        if path == "/api/image":
+            return self.run("image", lambda: self.grab())
+        if path == "/api/goto_snap":
+            return self.run("go to snap", c.goto_snap)
+        if path == "/api/snap":
+            return self.run("snap", self.snap)
+        if path == "/api/open":
+            return self.run("open", lambda: c.send(fanuc_cmd.OPEN))
+        if path == "/api/close":
+            return self.run("close", lambda: c.send(fanuc_cmd.CLOSE))
+        if path == "/api/pick":
+            if "u" in body:
+                x, y = self.cal.to_robot(float(body["u"]), float(body["v"]))
+            else:
+                x, y = float(body["x"]), float(body["y"])
+            return self.run("pick", lambda: self.pick(x, y, bool(body.get("back"))))
+        if path == "/api/to_robot":
+            x, y = self.cal.to_robot(float(body["u"]), float(body["v"]))
+            return {"ok": True, "x": x, "y": y, "in_box": self._inside(x, y)}
+        return {"ok": False, "error": "unknown"}
+
+
+def serve(app, port):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, data, ctype="application/json"):
+            if not isinstance(data, bytes):
+                data = json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                return self._send(200, PAGE, "text/html; charset=utf-8")
+            if self.path == "/api/status":
+                return self._send(200, app.status())
+            if self.path == "/api/last":
+                return self._send(200, app.last or {})
+            self._send(404, {"error": "not found"})
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            try:
+                self._send(200, app.handle(self.path, body))
+            except Exception as e:
+                self._send(200, {"ok": False, "error": str(e)})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)   # local only
+    app.log(f"GUI on http://localhost:{port}  (DRY RUN)")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8800)
+    ap.add_argument("--model", help="YOLO .pt model (default: dark-blob detector)")
+    a = ap.parse_args()
+    serve(App(a.model), a.port)

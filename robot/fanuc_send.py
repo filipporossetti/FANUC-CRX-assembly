@@ -30,13 +30,17 @@ sys.path.insert(0, str(HERE))
 from fanuc_snap import Robot  # noqa: E402
 
 R_READY, R_X, R_Y = 31, 32, 33
-SAFE_REGS = {31, 32, 33, 40}  # only these may be written
+SAFE_REGS = {31, 32, 33, 34, 35, 36, 37, 40}  # only these may be written (see fanuc_cmd.py)
+
+
+def read_regs(robot):
+    """All numeric registers as {n: value}, one GET."""
+    txt = re.sub(r"<[^>]*>", "", robot.get("/md/numreg.va").text)
+    return {int(n): float(v) for n, v in re.findall(r"\[(\d+)\]\s*=\s*(-?[\d.]+)", txt)}
 
 
 def read_reg(robot, n):
-    txt = re.sub(r"<[^>]*>", "", robot.get("/md/numreg.va").text)
-    m = re.search(rf"\[{n}\]\s*=\s*(-?[\d.]+)", txt)
-    return float(m.group(1)) if m else None
+    return read_regs(robot).get(n)
 
 
 def write_reg(robot, n, value, real=True):

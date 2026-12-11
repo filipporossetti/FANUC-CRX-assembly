@@ -61,3 +61,17 @@ Here it uses **Claude through the local Claude Code CLI**, with no API key and n
 - **Atlas is an offline video tracker**, not a real-time detector. It returns object masks per frame, not robot pick coordinates.
 - **Pixel → robot coordinates** is not done yet. It needs a camera calibration (iRVision calibration data or our own) and a fixed snap pose.
 - **`image_path` is not confirmed yet.** The runtime display serves the image under `/td/`, but the file name still has to be confirmed with `--discover` after a SNAP.
+
+
+## Remote control GUI (snap, detect, pick from the PC)
+
+The controller runs one generic program, PC_SERVER (`robot/PC_SERVER.md`),
+written once on the tablet. Everything else runs on the PC:
+
+    python gui/app.py          # open http://localhost:8800
+
+- starts in DRY RUN: commands are only written to the log
+- "Send to robot" turns sending on (PC_SERVER must be running in AUTO)
+- Snap + detect, see the photo with the found part and its X/Y, click to choose
+  another point, Pick (open, above, down, close, up, back to snap)
+- every target is checked against the work box in `robot/config.yaml`
