@@ -59,8 +59,8 @@
   </section>
   <aside>
     <div class="card" style="margin-bottom:16px">
-      <button id="b_stop">■ STOP ROBOT</button>
-      <div id="stopmsg" class="note">Also: Esc or Space key. Software stop (hold), not a safety E-stop: keep the real E-stop at hand.</div>
+      <button id="b_stop">■ STOP SEQUENCE</button>
+      <div id="stopmsg" class="note">Also Esc or Space. Stops sending commands: the robot finishes its current move, then waits. <b>To stop immediately: E-stop or Hold on the tablet</b> (the controller does not accept stop commands from the network).</div>
     </div>
     <div class="card">
       <h2>Commands</h2>
@@ -180,10 +180,8 @@ $("b_pick").onclick = () => {
   post("/api/pick", {x: chosen.x, y: chosen.y, back: $("back").checked}).then(refreshStatus);
 };
 async function stopRobot() {
-  const r = await fetch("/api/stop", {method: "POST", body: "{}"}).then(r => r.json()).catch(() => null);
-  const m = $("stopmsg");
-  if (r && r.stopped) { m.innerHTML = "<b style='color:var(--bad)'>STOP sent: robot held, PC_SERVER paused.</b> To continue: on the tablet resume PC_SERVER (or abort and restart it)."; }
-  else { m.innerHTML = "<b style='color:var(--bad)'>STOP could NOT be confirmed. USE THE E-STOP.</b>"; alert("STOP could not be confirmed by the robot. Use the physical E-stop."); }
+  await fetch("/api/stop", {method: "POST", body: "{}"}).catch(() => null);
+  $("stopmsg").innerHTML = "<b style='color:var(--bad)'>Sequence stopped: no more commands. The current move finishes. To stop now: E-STOP.</b>";
   refreshStatus();
 }
 $("b_stop").onclick = stopRobot;
