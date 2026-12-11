@@ -133,6 +133,9 @@ class App:
             c.dry_run = bool(body.get("on"))
             self.log("DRY RUN on: nothing is sent" if c.dry_run else "SEND TO ROBOT on: commands move the robot")
             return {"ok": True}
+        if path == "/api/stop":
+            ok = c.stop()
+            return {"ok": True, "stopped": ok}
         if path == "/api/cancel":
             c.cancel.set()
             self.log("cancel requested: stops after the current step (use the E-stop to stop now)")

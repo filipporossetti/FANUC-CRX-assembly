@@ -35,6 +35,10 @@
   #target { margin-top:10px; font-variant-numeric:tabular-nums; }
   label.chk { display:flex; gap:6px; align-items:center; margin:4px 0 10px; color:var(--mute); }
   #alarms div { color:var(--bad); font-size:12px; }
+  #b_stop { background:#d0021b; color:#fff; border:3px solid #8a0010; font-size:20px; padding:18px 12px;
+            letter-spacing:.06em; box-shadow:0 3px 0 #8a0010; }
+  #b_stop:active { transform:translateY(2px); box-shadow:0 1px 0 #8a0010; }
+  #stopmsg { font-size:12px; margin:-2px 0 10px; }
 </style>
 </head>
 <body>
@@ -54,6 +58,10 @@
     <div id="target"></div>
   </section>
   <aside>
+    <div class="card" style="margin-bottom:16px">
+      <button id="b_stop">■ STOP ROBOT</button>
+      <div id="stopmsg" class="note">Also: Esc or Space key. Software stop (hold + abort), not a safety E-stop: keep the real E-stop at hand.</div>
+    </div>
     <div class="card">
       <h2>Commands</h2>
       <button id="b_goto">Go to snap position</button>
@@ -97,7 +105,7 @@ async function refreshStatus() {
     $("send").checked = !s.dry_run;
     $("busy").style.display = s.busy ? "" : "none";
     $("busy").textContent = s.busy ? "running: " + s.busy : "";
-    document.querySelectorAll("aside button:not(#b_cancel)").forEach(b => b.disabled = !!s.busy);
+    document.querySelectorAll("aside button:not(#b_cancel):not(#b_stop)").forEach(b => b.disabled = !!s.busy);
     $("b_pick").disabled = !!s.busy || !chosen || !chosen.in_box;
     const p = s.pose;
     $("pose").innerHTML = p ? ["X","Y","Z","W","P","R"].map(k => `<span>${k}</span><span>${p[k].toFixed(1)}</span>`).join("")
@@ -171,6 +179,17 @@ $("b_pick").onclick = () => {
   if (!confirm(`Pick at X ${chosen.x.toFixed(1)}, Y ${chosen.y.toFixed(1)} mm?`)) return;
   post("/api/pick", {x: chosen.x, y: chosen.y, back: $("back").checked}).then(refreshStatus);
 };
+async function stopRobot() {
+  const r = await fetch("/api/stop", {method: "POST", body: "{}"}).then(r => r.json()).catch(() => null);
+  const m = $("stopmsg");
+  if (r && r.stopped) { m.innerHTML = "<b style='color:var(--bad)'>STOP sent: robot held and program aborted.</b> Restart PC_SERVER on the tablet to continue."; }
+  else { m.innerHTML = "<b style='color:var(--bad)'>STOP could NOT be confirmed. USE THE E-STOP.</b>"; alert("STOP could not be confirmed by the robot. Use the physical E-stop."); }
+  refreshStatus();
+}
+$("b_stop").onclick = stopRobot;
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopRobot(); }
+});
 refreshStatus(); setInterval(refreshStatus, 1000);
 </script>
 </body>

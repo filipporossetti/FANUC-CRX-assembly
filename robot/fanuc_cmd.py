@@ -89,6 +89,27 @@ class Commander:
         raise TimeoutError("No answer from the robot. Is PC_SERVER running (AUTO, cycle started)? "
                            "Check the tablet for an alarm.")
 
+    def stop(self):
+        """Software stop: HOLD (controlled stop, motors stay on) then ABORT ALL.
+
+        Sent through the controller's KCL web interface. Works in dry run too,
+        because stopping is always safe. This is NOT a safety-rated E-stop:
+        it depends on the PC, the network and the controller software. The
+        physical E-stop stays the real one.
+        """
+        self.cancel.set()
+        results = []
+        for kcl in ("hold", "abort%20all"):
+            try:
+                r = self.robot.s.get(f"{self.robot.base}/KCL/{kcl}", timeout=3)
+                txt = r.text.lower()
+                ok = r.status_code == 200 and "not" not in txt[:400] and "unauthor" not in txt
+                results.append((kcl.replace("%20", " "), ok, r.status_code))
+            except Exception as e:
+                results.append((kcl.replace("%20", " "), False, str(e)[:80]))
+        self.log("STOP sent: " + ", ".join(f"{k} {'OK' if ok else 'FAILED (' + str(c) + ')'}" for k, ok, c in results))
+        return all(ok for _, ok, _ in results)
+
     # -- higher level ------------------------------------------------------
     def goto_snap(self):
         self.send(JOINT, self.cfg["snap_pose"])
