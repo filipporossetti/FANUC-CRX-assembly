@@ -18,6 +18,7 @@ previous one is still running. Motion speed is fixed in PC_SERVER
 (J 20 %, L 100 mm/s) and scaled again by the tablet override.
 """
 
+import re
 import sys
 import threading
 import time
@@ -101,10 +102,11 @@ class Commander:
         results = []
         for kcl in ("hold", "abort%20all"):
             try:
-                r = self.robot.s.get(f"{self.robot.base}/KCL/{kcl}", timeout=3)
+                r = self.robot.s.get(f"{self.robot.base}/KCLDO/{kcl}", timeout=3)
                 txt = r.text.lower()
-                ok = r.status_code == 200 and "not" not in txt[:400] and "unauthor" not in txt
-                results.append((kcl.replace("%20", " "), ok, r.status_code))
+                # The controller answers HTTP 200 even when it refuses: look for an error in the text.
+                ok = r.status_code == 200 and not any(w in txt for w in ("error", "protected", "unauthor", "not allowed"))
+                results.append((kcl.replace("%20", " "), ok, r.status_code if ok else re.sub(r"<[^>]*>|\s+", " ", r.text).strip()[:80]))
             except Exception as e:
                 results.append((kcl.replace("%20", " "), False, str(e)[:80]))
         self.log("STOP sent: " + ", ".join(f"{k} {'OK' if ok else 'FAILED (' + str(c) + ')'}" for k, ok, c in results))
