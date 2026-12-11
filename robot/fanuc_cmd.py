@@ -91,7 +91,7 @@ class Commander:
                            "Check the tablet for an alarm.")
 
     def stop(self):
-        """Software stop: HOLD (controlled stop, motors stay on) then ABORT ALL.
+        """Software stop: HOLD (controlled stop, motors stay on, program PAUSED).
 
         Sent through the controller's KCL web interface. Works in dry run too,
         because stopping is always safe. This is NOT a safety-rated E-stop:
@@ -101,7 +101,7 @@ class Commander:
         self.cancel.set()
         t_robot = self._robot_clock()
         results = []
-        for kcl in ("hold", "abort%20all"):
+        for kcl in ("hold",):   # abort is a protected KCL command here (HOST-238); hold is allowed
             try:
                 r = self.robot.s.get(f"{self.robot.base}/KCLDO/{kcl}", timeout=3)
                 txt = r.text.lower()

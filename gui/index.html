@@ -60,7 +60,7 @@
   <aside>
     <div class="card" style="margin-bottom:16px">
       <button id="b_stop">■ STOP ROBOT</button>
-      <div id="stopmsg" class="note">Also: Esc or Space key. Software stop (hold + abort), not a safety E-stop: keep the real E-stop at hand.</div>
+      <div id="stopmsg" class="note">Also: Esc or Space key. Software stop (hold), not a safety E-stop: keep the real E-stop at hand.</div>
     </div>
     <div class="card">
       <h2>Commands</h2>
@@ -182,7 +182,7 @@ $("b_pick").onclick = () => {
 async function stopRobot() {
   const r = await fetch("/api/stop", {method: "POST", body: "{}"}).then(r => r.json()).catch(() => null);
   const m = $("stopmsg");
-  if (r && r.stopped) { m.innerHTML = "<b style='color:var(--bad)'>STOP sent: robot held and program aborted.</b> Restart PC_SERVER on the tablet to continue."; }
+  if (r && r.stopped) { m.innerHTML = "<b style='color:var(--bad)'>STOP sent: robot held, PC_SERVER paused.</b> To continue: on the tablet resume PC_SERVER (or abort and restart it)."; }
   else { m.innerHTML = "<b style='color:var(--bad)'>STOP could NOT be confirmed. USE THE E-STOP.</b>"; alert("STOP could not be confirmed by the robot. Use the physical E-stop."); }
   refreshStatus();
 }
