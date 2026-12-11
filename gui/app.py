@@ -209,7 +209,7 @@ def serve(app, port):
         def do_GET(self):
             self.path = self.path.split("?")[0]
             if self.path in ("/", "/index.html"):
-                return self._send(200, PAGE, "text/html; charset=utf-8")
+                return self._send(200, (GUI / "index.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/api/status":
                 return self._send(200, app.status())
             if self.path == "/api/last":
