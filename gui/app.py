@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -209,22 +210,51 @@ def serve(app, port):
             self.wfile.write(data)
 
         def do_GET(self):
-            self.path = self.path.split("?")[0]
+            self.path, _, self.raw_q = self.path.partition("?")
             if self.path in ("/", "/index.html"):
                 return self._send(200, (GUI / "index.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/api/status":
                 return self._send(200, app.status())
             if self.path == "/api/last":
                 return self._send(200, app.last or {})
+            if self.path == "/label":
+                return self._send(200, (GUI / "label.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path.startswith("/api/label/"):
+                return self._label_get()
             # static files: fonts/ and logos only, no path traversal
             p = (GUI / self.path.lstrip("/")).resolve()
             if p.suffix in STATIC and p.is_file() and GUI in p.parents:
                 return self._send(200, p.read_bytes(), STATIC[p.suffix])
             self._send(404, {"error": "not found"})
 
+        def _label_get(self):
+            import labels
+            from urllib.parse import parse_qs
+            q = parse_qs(self.raw_q)
+            stem = (q.get("stem") or [""])[0]
+            if stem and stem not in labels.photos():
+                return self._send(404, {"error": "unknown photo"})
+            if self.path == "/api/label/list":
+                return self._send(200, [{"stem": s, "done": bool(labels.load(s).get("done"))} for s in labels.photos()])
+            if self.path == "/api/label/get":
+                return self._send(200, labels.load(stem))
+            if self.path == "/api/label/img":
+                img = cv2.imread(str(labels.SNAPS / f"{stem}.png"))
+                return self._send(200, cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes(), "image/jpeg")
+            self._send(404, {"error": "not found"})
+
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path.split("?")[0] == "/api/label/save":
+                import labels
+                if body.get("stem") not in labels.photos():
+                    return self._send(200, {"ok": False, "error": "unknown photo"})
+                labels.save(body["stem"], {"boxes": body.get("boxes", []), "done": bool(body.get("done"))})
+                return self._send(200, {"ok": True})
+            if self.path.split("?")[0] == "/api/label/export":
+                import labels
+                return self._send(200, {"ok": True, "n": labels.export(ROOT / "data" / "yolo_parts")})
             try:
                 self._send(200, app.handle(self.path, body))
             except Exception as e:
