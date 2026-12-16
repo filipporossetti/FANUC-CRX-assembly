@@ -1,5 +1,6 @@
 # FANUC CRX-10iA / R-30iB Mini Plus: read-only connection settings
 robot_ip: 10.250.3.25      # port CD38A
+image_hw: [512, 640]       # runtime image size asked from the controller: half = 1.6 s, [1024, 1280] full = 4.6 s
 local_ip: 10.250.3.20      # Mac USB Ethernet (AX88179B, en8). Leave empty on another machine.
 timeout_s: 5
 # The camera image is read from the iRVision Runtime Display (see robot/fanuc_snap.py).

@@ -42,7 +42,10 @@ class Robot:
     def __init__(self, cfg):
         self.base = f"http://{cfg['robot_ip']}"
         self.timeout = cfg.get("timeout_s", 5)
-        self.image_path = cfg.get("image_path")  # e.g. /td/<file>, confirmed with --discover
+        self.image_path = cfg.get("image_path")
+        # The controller scales the runtime image to the size asked for (full or half). Half
+        # (636 x 512) downloads in ~1.6 s instead of ~4.6 s: the controller sends ~280 kB/s.
+        self.img_hw = tuple(cfg.get("image_hw", (512, 640)))  # e.g. /td/<file>, confirmed with --discover
         self.s = requests.Session()
         # A Mac with two adapters on the robot subnet can pick the wrong one.
         # Bind to the adapter's local address when one is configured.
@@ -63,8 +66,9 @@ class Robot:
         r.raise_for_status()
         return r
 
-    def status(self, height=1024, width=1280):
+    def status(self, height=None, width=None):
         """Last snap info from the Runtime Display: ustick, process, found, image file and size."""
+        height, width = height or self.img_hw[0], width or self.img_hw[1]
         txt = self.get(f"/SOFTPART/SFVTRN?request=refresh&value={height}x{width}&webpage=vrfrmn").text
         info = {}
         ticks = re.findall(r"last_ustick = (-?\d+);", txt)

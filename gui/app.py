@@ -104,13 +104,18 @@ class App:
             info = self.robot.status()
         self.log("downloading image…")
         img = self.robot.image(info)
+        if 600 < img.width < 1000:
+            # fast half-size image: bring it back to the full size, so calibration, labels and
+            # part-shape thresholds all work in the same pixels
+            from PIL import Image
+            img = img.resize((img.width * 2, img.height * 2), Image.BICUBIC)
         SNAPS.mkdir(parents=True, exist_ok=True)
         img.save(SNAPS / time.strftime("%Y%m%d_%H%M%S.png"))
         gray = np.array(img)
         # The calibration was made on full images (1272 x 1024). The tablet's Touch Up
         # preview is smaller: scale pixel positions back to the calibration size.
         k = CAL_W / img.width
-        preview = abs(k - 1) > 0.01
+        preview = img.width < 600          # 320 x 256 Touch Up preview; 636 x 512 is the normal fast image
         if preview:
             self.log(f"WARNING: {img.width}x{img.height} preview image, not a full snap: coordinates scaled x{k:.2f}")
         dets = []
@@ -135,7 +140,8 @@ class App:
         return c["work_x"][0] <= x <= c["work_x"][1] and c["work_y"][0] <= y <= c["work_y"][1]
 
     def snap(self):
-        self.cmd.goto_snap()          # always photograph from the calibrated position
+        if not self.status().get("at_snap"):
+            self.cmd.goto_snap()      # always photograph from the calibrated position
         before = self.robot.status().get("ustick")
         self.cmd.snap()
         self.grab(None if self.cmd.dry_run else before)
