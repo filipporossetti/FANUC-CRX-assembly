@@ -51,3 +51,12 @@ parallax:
   cam_xy: [11.6, -590.4]  # table point straight below the camera (image centre)
   cam_h: 630              # camera height above the table (mm)
   h: {ring: 6, hex: 10, base: 0, base_ring: 0, assembled: 0}   # effective height of the outline the camera sees (mm)
+
+# External camera (fixed, USB, 1920x1080): calibration data/extcam/calib_ext.json (table plane),
+# camera centre measured with the gripper at 8 and 150 mm (data/extcam/campose.json, fit within 1 mm).
+# The parts are seen at an angle: a point h mm above the table is seen shifted away from the camera by
+# (P - C_xy) * h / (C_h - h). Pull it back with the part's height.
+extcam:
+  index: 0
+  calib: data/extcam/calib_ext.json
+  cam: [-831, -582, 581]  # camera centre: robot X, Y, height above the table (mm)
