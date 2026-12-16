@@ -31,14 +31,14 @@ vertical_wp: [180.0, 0.0] # W, P of a vertical gripper
 # --- assembly task (policy/task.py). null = still to measure: the task refuses to run ---
 task:
   table_z: -166.9         # middle of the pads level with the table (5 touches 2026-12-16)
-  jaw_r0: null            # gripper R at which the jaws close along robot +X
+  jaw_r0: -73.8           # gripper R at which the jaws close along robot X (seen on the robot 2026-12-16)
   r_home: -73.8             # R of the vertical work pose (keeps J6 near the middle)
   parts:
-    ring: {height: null, grip: null}   # grip = height of the pad middle above the part bottom
-    hex:  {height: null, grip: null}
+    ring: {height: 20, grip: 10}       # grip = height of the pad middle above the part bottom (mm)
+    hex:  {height: 30, grip: 18}       # a bit above the middle: pads stay clear of the ring below
   seat:                   # bottom of the placed part above the table, once seated
-    ring: null
-    hex: null
+    ring: 10              # base+ring stack is 30 mm, ring 20 mm -> ring bottom 10 mm above the table
+    hex: 30               # hexagon starts on top of the stack (30 mm), then the screw step turns it
   angle_offset: {ring: 0, hex: 0}
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position

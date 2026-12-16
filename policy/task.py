@@ -13,13 +13,27 @@ Geometry, all heights from robot/config.yaml `task:` (measured on the parts, mm)
   ring_on_base       ring angle relative to the base flat when seated (deg)
 Angles from orient.py are in robot degrees, with the part's symmetry period.
 """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "robot"))
+from fanuc_cmd import LINEAR, OPEN, CLOSE  # noqa: E402
 
 SEQUENCE = {
-    "separate": ["pick_ring", "place_ring", "photo_check_base_ring", "pick_hex", "place_hex", "screw", "photo_check_assembled"],
-    "base_ring": ["pick_hex", "place_hex", "screw", "photo_check_assembled"],
+    "separate": ["above_ring", "grasp_ring", "above_base", "lower_ring", "photo_check_base_ring",
+                 "above_hex", "grasp_hex", "above_base_ring", "lower_hex", "screw", "photo_check_assembled"],
+    "base_ring": ["above_hex", "grasp_hex", "above_base_ring", "lower_hex", "screw", "photo_check_assembled"],
     "assembled": [],
 }
 LABEL = {
+    "above_ring": ("Go above the ring, jaws open and aligned", "Sopra l'anello, pinza aperta e allineata"),
+    "grasp_ring": ("Go down and grip the ring", "Scendi e prendi l'anello"),
+    "above_base": ("Carry the ring above the base, aligned", "Porta l'anello sopra la base, allineato"),
+    "lower_ring": ("Lower the ring onto the base and release", "Appoggia l'anello sulla base e rilascia"),
+    "above_hex": ("Go above the hexagon, jaws open and aligned", "Sopra l'esagono, pinza aperta e allineata"),
+    "grasp_hex": ("Go down and grip the hexagon", "Scendi e prendi l'esagono"),
+    "above_base_ring": ("Carry the hexagon above the ring", "Porta l'esagono sopra l'anello"),
+    "lower_hex": ("Lower the hexagon onto the ring", "Appoggia l'esagono sull'anello"),
     "pick_ring": ("Pick the ring", "Prendi l'anello"),
     "place_ring": ("Put the ring on the base", "Metti l'anello sulla base"),
     "photo_check_base_ring": ("Photo: check ring on base", "Foto: controlla anello sulla base"),
@@ -103,10 +117,68 @@ class Runner:
     def _r_now(self):
         return self.cmd.current()[0][5]
 
+    def _pick_target(self, name):
+        cfg, t = self.cfg, self.cfg["task"]
+        d = self.parts[name]
+        r = grip_r(cfg, d.get("angle"), d.get("period", 360), name, t.get("r_home", 0))
+        return d, r, t["table_z"] + t["parts"][name]["grip"]
+
+    def _place_target(self, name):
+        t = self.cfg["task"]
+        target = self.parts["base"] if name == "ring" else self.parts.get("base_ring") or self.parts["base"]
+        if not self.held or self.held[0] != name:
+            raise RuntimeError(f"the gripper is not holding the {name}")
+        _, r_grip = self.held
+        if name == "ring":
+            ring = self.parts["ring"]
+            turn = (target.get("angle") or 0) + t.get("ring_on_base", 0) - (ring.get("angle") or 0)
+            r = _norm(r_grip + turn)
+            r = min((_norm(r + k * 180) for k in (-1, 0, 1)), key=lambda v: abs(_norm(v - r_grip)))
+        else:
+            r = r_grip
+        return target, r, t["table_z"] + t["seat"][name] + t["parts"][name]["grip"]
+
     def run_step(self, sid):
         c, cfg = self.cmd, self.cfg
         t = cfg["task"]
         z0 = t["table_z"]
+        up = cfg["approach_mm"]
+        if sid in ("above_ring", "above_hex"):
+            name = sid.split("_")[1]
+            d, r, z = self._pick_target(name)
+            self.log(f"{sid}: X={d['x']:.1f} Y={d['y']:.1f} part angle={d.get('angle')} -> R={r:.1f}, {up} mm above the grip")
+            c.check_pose(c._vertical(d["x"], d["y"], z, r))
+            c._work_ready()
+            c.send(OPEN)
+            c.send(LINEAR, c._vertical(d["x"], d["y"], z + up, r))
+            return
+        if sid in ("grasp_ring", "grasp_hex"):
+            name = sid.split("_")[1]
+            d, r, z = self._pick_target(name)
+            self.log(f"{sid}: down to Z={z:.1f}, close, up")
+            c.send(LINEAR, c._vertical(d["x"], d["y"], z, r))
+            c.send(CLOSE)
+            c.send(LINEAR, c._vertical(d["x"], d["y"], z + up, r))
+            self.held = (name, r)
+            return
+        if sid in ("above_base", "above_base_ring"):
+            name = "ring" if sid == "above_base" else "hex"
+            tg, r, z = self._place_target(name)
+            self.log(f"{sid}: X={tg['x']:.1f} Y={tg['y']:.1f} R={r:.1f}, {up} mm above")
+            c.check_pose(c._vertical(tg["x"], tg["y"], z, r))
+            c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + up, r))
+            return
+        if sid in ("lower_ring", "lower_hex"):
+            name = sid.split("_")[1]
+            tg, r, z = self._place_target(name)
+            clear = t.get("place_clearance", 3)
+            self.log(f"{sid}: down to Z={z + clear:.1f}" + (", release, up" if name == "ring" else ", keep holding"))
+            c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + clear, r))
+            if name == "ring":
+                c.send(OPEN)
+                c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + up, r))
+                self.held = None
+            return
         if sid in ("pick_ring", "pick_hex"):
             name = sid.split("_")[1]
             d = self.parts[name]
