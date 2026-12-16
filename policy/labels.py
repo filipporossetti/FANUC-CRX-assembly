@@ -81,7 +81,13 @@ def save(stem, data):
     (LABELS / f"{stem}.json").write_text(json.dumps(data, indent=1))
 
 
-def export(out_dir, val_every=6):
+# 3-class model: a base with the ring on it, or fully assembled, is "base" for YOLO.
+# The stage comes from the scene (what else is on the table) and from the task's own steps.
+TRAIN_CLASSES = ["base", "ring", "hex"]
+TRAIN_MAP = {"base_ring": "base", "assembled": "base"}
+
+
+def export(out_dir, val_every=6, classes=TRAIN_CLASSES, remap=TRAIN_MAP):
     """Write a YOLO detect dataset from the photos marked done."""
     out = Path(out_dir)
     for sub in ("train", "val"):
@@ -96,9 +102,10 @@ def export(out_dir, val_every=6):
         lines = []
         for b in load(s)["boxes"]:
             x, y, w, h = b["box"]
-            lines.append(f"{CLASSES.index(b['cls'])} {(x + w / 2) / W:.6f} {(y + h / 2) / H:.6f} {w / W:.6f} {h / H:.6f}")
+            c = remap.get(b["cls"], b["cls"])
+            lines.append(f"{classes.index(c)} {(x + w / 2) / W:.6f} {(y + h / 2) / H:.6f} {w / W:.6f} {h / H:.6f}")
         (out / sub / "labels" / f"{s}.txt").write_text("\n".join(lines) + "\n")
     (out / "parts.yaml").write_text(
         f"path: {out.resolve()}\ntrain: train/images\nval: val/images\nnames:\n"
-        + "".join(f"  {i}: {c}\n" for i, c in enumerate(CLASSES)))
+        + "".join(f"  {i}: {c}\n" for i, c in enumerate(classes)))
     return len(done)

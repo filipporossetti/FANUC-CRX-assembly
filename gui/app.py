@@ -134,7 +134,7 @@ class App:
             self.log(f"WARNING: {img.width}x{img.height} preview image, not a full snap: coordinates scaled x{k:.2f}")
         dets, scene = [], None
         model = self.det.model
-        if model is not None and "assembled" in model.names.values():
+        if model is not None and "hex" in model.names.values():
             # part model: class, rotation, scene check
             import orient, scene as scn
             from detect import parts

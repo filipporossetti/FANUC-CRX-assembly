@@ -40,6 +40,10 @@ LOOKALIKE_W = 0.3
 
 
 def _part_p(pr, part):
+    if "base_ring" not in pr and part in ("base_ring", "assembled"):
+        # 3-class model (base, ring, hex): base+ring and assembled are seen as "base";
+        # which one it is follows from the rest of the scene (how many parts are on the table)
+        return max(1e-3, pr.get("base", 1e-3))
     p = pr.get(part, 1e-3)
     if part in LOOKALIKE:
         p = max(p, LOOKALIKE_W * pr.get(LOOKALIKE[part], 0))
