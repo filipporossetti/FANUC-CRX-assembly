@@ -11,6 +11,7 @@ import argparse
 import base64
 import io
 import json
+import os
 import re
 import sys
 import threading
@@ -31,6 +32,7 @@ GUI = Path(__file__).resolve().parent
 PAGE = (GUI / "index.html").read_bytes()
 STATIC = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png"}
 SNAPS = ROOT / "data" / "snaps"
+EXTSNAPS = ROOT / "data" / "extsnaps"   # every analysed frame of the external camera
 CAL_W = 1272  # width of the images the calibration was made on
 
 
@@ -38,12 +40,64 @@ sys.path.insert(0, str(ROOT / "policy"))
 import task as tasklib  # noqa: E402
 
 
+class ExtCam:
+    """The fixed USB camera: one thread owns it, keeps the latest frame, reopens it if it drops."""
+
+    def __init__(self, index, log):
+        self.index, self.log = index, log
+        self.frame, self.t, self.ok = None, 0.0, False
+        self.lk = threading.Lock()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _open(self):
+        import cv2
+        c = cv2.VideoCapture(self.index, cv2.CAP_AVFOUNDATION)
+        c.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        c.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        return c
+
+    def _run(self):
+        cap, fails = self._open(), 0
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                fails += 1
+                self.ok = False
+                if fails > 60:
+                    cap.release(); time.sleep(1); cap = self._open(); fails = 0
+                time.sleep(0.05)
+                continue
+            fails = 0
+            with self.lk:
+                self.frame, self.t, self.ok = f, time.time(), True
+
+    def latest(self, max_age=1.0):
+        with self.lk:
+            if self.frame is None or time.time() - self.t > max_age:
+                return None
+            return self.frame.copy()
+
+    def jpeg(self, width=960, q=70):
+        import cv2
+        f = self.latest(2.0)
+        if f is None:
+            return None
+        h = int(f.shape[0] * width / f.shape[1])
+        return cv2.imencode(".jpg", cv2.resize(f, (width, h)), [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
+
+
 class App:
     def __init__(self, model=None):
         self.logs = []
         self.cmd = fanuc_cmd.load(dry_run=True, log=self.log)
         self.robot = self.cmd.robot
-        self.cal = Calib.load(ROOT / "data" / "calib_wide" / "calib_wide.json")   # PROVISIONAL (~5 mm), wide snap pose
+        self.cal = Calib.load(ROOT / "data" / "calib_wide" / "calib_wide.json")   # robot camera, wide snap pose
+        ex = self.cmd.cfg.get("extcam")
+        self.ext = None
+        if ex and not os.environ.get("NO_EXTCAM"):
+            self.ext = ExtCam(ex.get("index", 0), self.log)
+            self.cal_ext = Calib.load(ROOT / ex["calib"])
+            self.ext_c = np.array(ex["cam"], float)
         self.det = Detector(model)
         self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
@@ -61,12 +115,17 @@ class App:
     # -- read-only status ---------------------------------------------------
     def status(self):
         out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
-               "detector": self.det_name, "task": self.task,
+               "detector": self.det_name, "task": self.task, "ext": self.ext is not None,
+               "ext_ok": bool(self.ext and self.ext.ok),
                "task_missing": tasklib.missing_config(self.cmd.cfg)}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
             blk = txt.split("CURRENT WORLD POSITION:")[1]
             out["pose"] = {k: float(re.search(rf"{k}:\s*(-?[\d.]+)", blk).group(1)) for k in "XYZWPR"}
+            js = [float(x) for x in re.findall(r"Joint\s+\d:\s*(-?[\d.]+)", txt)[:6]]
+            out["joints"] = js if len(js) == 6 else None
+            cf = re.search(r"CFG:\s*([^,\n]*),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)", blk)
+            out["cfg"] = {"flip": cf.group(1).strip(), "turns": [int(cf.group(i)) for i in (2, 3, 4)]} if cf else None
             m = re.search(r"Tool #:\s*(\d+)", txt)
             out["tool"] = int(m.group(1)) if m else None
             sp, p = self.cmd.cfg["snap_pose"], out["pose"]
@@ -109,6 +168,24 @@ class App:
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True}
 
+    def grab_ext(self):
+        """Analyse the current frame of the fixed camera (no robot move)."""
+        import cv2
+        f = None
+        for _ in range(40):
+            f = self.ext.latest(0.5)
+            if f is not None:
+                break
+            time.sleep(0.05)
+        if f is None:
+            raise RuntimeError("No image from the external camera. Is it plugged in (and the viewer window closed)?")
+        EXTSNAPS.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(EXTSNAPS / time.strftime("%Y%m%d_%H%M%S.png")), f)
+        from PIL import Image
+        img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
+        self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "external camera"},
+                     cal=self.cal_ext, k=1.0, ext=True)
+
     def grab(self, after_ustick=None):
         if after_ustick is not None:
             info = self.robot.wait_new_snap(after_ustick, timeout=30)
@@ -125,13 +202,33 @@ class App:
             img = img.resize((img.width * 2, img.height * 2), Image.BICUBIC)
         SNAPS.mkdir(parents=True, exist_ok=True)
         img.save(SNAPS / time.strftime("%Y%m%d_%H%M%S.png"))
-        gray = np.array(img)
         # The calibration was made on full images (1272 x 1024). The tablet's Touch Up
         # preview is smaller: scale pixel positions back to the calibration size.
         k = CAL_W / img.width
-        preview = img.width < 600          # 320 x 256 Touch Up preview; 636 x 512 is the normal fast image
-        if preview:
+        if img.width < 600:            # 320 x 256 Touch Up preview; 636 x 512 is the normal fast image
             self.log(f"WARNING: {img.width}x{img.height} preview image, not a full snap: coordinates scaled x{k:.2f}")
+        self.analyse(img, info, cal=self.cal, k=k, ext=False)
+
+    def _unparallax(self, x, y, cls, ext):
+        """A part seen from above at an angle looks shifted away from the camera: pull it back."""
+        if ext:
+            hh = (self.cmd.cfg["extcam"].get("h") or {}).get(cls, 0)
+            if hh:
+                C = self.ext_c
+                f = (C[2] - hh) / C[2]
+                return C[0] + (x - C[0]) * f, C[1] + (y - C[1]) * f
+            return x, y
+        px = self.cmd.cfg.get("parallax") or {}
+        hh = (px.get("h") or {}).get(cls, 0)
+        if hh:
+            cx, cy = px["cam_xy"]
+            f = hh / px.get("cam_h", 630)
+            return x + (cx - x) * f, y + (cy - y) * f
+        return x, y
+
+    def analyse(self, img, info, cal, k, ext):
+        gray = np.array(img)
+        preview = img.width < 600
         dets, scene = [], None
         model = self.det.model
         if model is not None and "hex" in model.names.values():
@@ -143,20 +240,15 @@ class App:
                 o = orient.orient(gray, d["box"], cls)
                 bx, by, bw, bh = d["box"]
                 u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
-                x, y = self.cal.to_robot(u * k, v * k)
-                px = self.cmd.cfg.get("parallax") or {}
-                hh = (px.get("h") or {}).get(cls, 0)
-                if hh:
-                    # a tall part away from the image centre is seen shifted outwards: pull it back
-                    cx, cy = px["cam_xy"]
-                    f = hh / px.get("cam_h", 630)
-                    x, y = x + (cx - x) * f, y + (cy - y) * f
+                x, y = cal.to_robot(u * k, v * k)
+                x, y = self._unparallax(x, y, cls, ext)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
                 d.pop("angle", None); d.pop("period", None)
                 if o:
                     # image angle -> robot angle through the calibration (local direction)
                     a = np.radians(o[2])
-                    x2, y2 = self.cal.to_robot((u + 20 * np.cos(a)) * k, (v + 20 * np.sin(a)) * k)
+                    x2, y2 = cal.to_robot((u + 20 * np.cos(a)) * k, (v + 20 * np.sin(a)) * k)
+                    x2, y2 = self._unparallax(x2, y2, cls, ext)
                     d["angle"] = float(np.degrees(np.arctan2(y2 - y, x2 - x)) % o[3])
                     d["period"] = o[3]
             for d in parts(model, gray):
@@ -181,7 +273,7 @@ class App:
             self.log(scene["message"])
         else:
             for u, v, score, box in self.det(gray):
-                x, y = self.cal.to_robot(u * k, v * k)
+                x, y = cal.to_robot(u * k, v * k)
                 dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
                              "in_box": self._inside(x, y)})
         small = img.copy()
@@ -190,7 +282,8 @@ class App:
         small.save(buf, "JPEG", quality=85)
         self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
                      "scale": k, "preview": preview,
-                     "dets": dets, "scene": scene, "time": info.get("time"), "process": info.get("process")}
+                     "dets": dets, "scene": scene, "time": info.get("time"), "process": info.get("process"),
+                     "source": "external" if ext else "robot"}
         if scene and self.busy != "task":
             pl = tasklib.plan(scene, dets)
             self.task = {"steps": pl["steps"], "i": -1, "waiting": False, "scene": scene["scene"],
@@ -205,6 +298,9 @@ class App:
         return c["work_x"][0] <= x <= c["work_x"][1] and c["work_y"][0] <= y <= c["work_y"][1]
 
     def snap(self):
+        if self.ext is not None:
+            self.grab_ext()           # the fixed camera: no robot move
+            return
         if not self.status().get("at_snap"):
             self.cmd.goto_snap()      # always photograph from the calibrated position
         before = self.robot.status().get("ustick")
@@ -212,6 +308,11 @@ class App:
         self.grab(None if self.cmd.dry_run else before)
 
     def _snap_for_task(self):
+        if self.ext is not None:
+            # check photo: take the arm out of the camera's view first
+            self.cmd.goto_snap()
+            self.grab_ext()
+            return self.last
         self.snap()
         return self.last
 
@@ -374,6 +475,20 @@ def serve(app, port):
             self.path, _, self.raw_q = self.path.partition("?")
             if self.path in ("/", "/index.html"):
                 return self._send(200, (GUI / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path == "/api/live.mjpg":
+                if app.ext is None:
+                    return self._send(404, {"error": "no external camera"})
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+                self.end_headers()
+                try:
+                    while True:
+                        j = app.ext.jpeg()
+                        if j:
+                            self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(j) + j + b"\r\n")
+                        time.sleep(1 / 12)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
             if self.path == "/api/status":
                 return self._send(200, app.status())
             if self.path == "/api/last":

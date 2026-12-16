@@ -190,6 +190,11 @@
   .chk { display:flex; align-items:center; gap:var(--sp-2); min-height:var(--ctl-sm); cursor:pointer; color:var(--muted); }
   .chk input { width:20px; height:20px; accent-color:var(--text); margin:0; }
 
+  #livecard { display:none; padding:0; overflow:hidden; } #livecard.on { display:block; }
+  #livecard img { width:100%; display:block; aspect-ratio:16/9; background:var(--surface); }
+  #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
+  .kv.j { margin-top:var(--sp-3); }
+  .turns { margin-top:var(--sp-2); color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
   .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
   .kv span { display:block; font-size:13px; line-height:18px; color:var(--muted); }
   .kv b { font-size:17px; line-height:22px; font-weight:700; }
@@ -321,6 +326,8 @@
   <div class="card" id="livenote" data-i="banner"></div>
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
 
+  <div class="card" id="livecard"><img id="liveimg" alt=""><div class="cap" id="livecap"></div></div>
+
   <div class="card">
     <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
   </div>
@@ -338,6 +345,8 @@
   <div class="card">
     <h2 data-i="where"></h2>
     <div class="kv" id="pose"></div>
+    <div class="kv j" id="joints"></div>
+    <div class="turns" id="turns"></div>
     <div id="alarms"></div>
   </div>
 
@@ -376,6 +385,7 @@ const COPY = {
     stopped:"Stopped. To continue, restart PC_SERVER on the tablet, then press Reset.",
     stopFail:"The robot did not confirm the stop. Use the E-stop.", detector:"Detector",
     steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
+    s2ext:"From the fixed camera: the robot does not move", liveCap:"Fixed camera, live", liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
     recT:"It stopped. To start again:",
@@ -416,6 +426,7 @@ const COPY = {
     stopped:"Fermato. Per continuare riavvia PC_SERVER sul tablet, poi premi Reset.",
     stopFail:"Il robot non ha confermato l'arresto. Usa l'arresto di emergenza.", detector:"Rilevatore",
     steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
+    s2ext:"Dalla camera fissa: il robot non si muove", liveCap:"Camera fissa, in diretta", liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
     recT:"Si è fermato. Per ripartire:",
@@ -556,6 +567,16 @@ function render() {
   $("b_pick").disabled = !!busy || !pickable(chosen);
   renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
+  if (s.ext) {
+    $("livecard").classList.add("on");
+    if (!$("liveimg").src) $("liveimg").src = "/api/live.mjpg";
+    $("livecap").textContent = s.ext_ok ? t("liveCap") : t("liveOff");
+    const cap = document.querySelector('#b_snap [data-i="s2sub"]');
+    if (cap) cap.textContent = t("s2ext");
+  }
+  const js = s.joints;
+  $("joints").innerHTML = js ? js.map((v, i) => `<div><span>J${i + 1}</span><b>${fmt(v)}°</b></div>`).join("") : "";
+  $("turns").textContent = s.cfg ? `Config ${s.cfg.flip} · turns J4 ${s.cfg.turns[0]} · J5 ${s.cfg.turns[1]} · J6 ${s.cfg.turns[2]}${s.tool != null ? " · Tool " + s.tool : ""}` : "";
   const p = s.pose;
   $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${fmt(p[k])}</b></div>`).join("") : "";
   let cls, title, sub;

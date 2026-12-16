@@ -60,3 +60,4 @@ extcam:
   index: 0
   calib: data/extcam/calib_ext.json
   cam: [-831, -582, 581]  # camera centre: robot X, Y, height above the table (mm)
+  h: {ring: 10, hex: 15, base: 12, base_ring: 15, assembled: 20}   # height of the point the detector locates (mm): about mid-height; to tune on the first picks
