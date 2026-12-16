@@ -230,6 +230,7 @@ class App:
             cfg = tasklib.with_placeholders(cfg)
             self.log("dry run: unmeasured task values replaced by placeholders, just to preview the steps")
         runner = tasklib.Runner(self.cmd, self._snap_for_task, self.log, cfg)
+        self.runner = runner
         runner.load_scene(self.last)
         steps = self.task["steps"]
         for i, s in enumerate(steps):
@@ -323,6 +324,16 @@ class App:
         if path == "/api/task/next":
             self.task_go.set()
             return {"ok": True}
+        if path == "/api/task/nudge":
+            # only while the task is paused between steps (the robot is not moving)
+            if not (self.task and self.task.get("waiting") and getattr(self, "runner", None)):
+                return {"ok": False, "error": "Nudge only while the task waits for Next step."}
+            dx, dy, dr = (max(-5.0, min(5.0, float(body.get(k, 0)))) for k in ("dx", "dy", "dr"))
+            try:
+                self.runner.nudge(dx, dy, dr)
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+            return {"ok": True, "off": self.runner.off}
         if path == "/api/pick" and "i" in body:
             return self.run("pick", lambda: self.pick_part(int(body["i"]), bool(body.get("back"))))
         if path == "/api/pick":

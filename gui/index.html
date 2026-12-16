@@ -159,6 +159,10 @@
   .tsteps li.next { color:var(--text); }
   #tmsg { font-size:14px; color:var(--muted); margin-bottom:var(--sp-2); } #tmsg.warn { color:var(--warn); } #tmsg.stop { color:var(--stop); }
   #b_next { display:none; } #b_next.on { display:flex; }
+  #nudge { display:none; margin-top:12px; } #nudge.on { display:block; }
+  #nudge .row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
+  #nudge .btn { min-height:44px; justify-content:center; font-variant-numeric:tabular-nums; }
+  #nudge .hint { color:var(--muted); font-size:13px; }
   .steps-list { margin:var(--sp-2) 0 var(--sp-3); padding-left:20px; font-size:15px; line-height:22px; }
   .steps-list li { margin-bottom:var(--sp-1); }
   #livenote { display:none; background:var(--stop-soft); border-color:var(--stop-edge); color:var(--stop); font-weight:700; }
@@ -271,6 +275,18 @@
     <div class="stack">
       <button class="btn" id="b_task" disabled><span class="txt"><span class="label" data-i="taskRun"></span><span class="caption" id="taskSub"></span></span></button>
       <button class="btn primary" id="b_next"><span class="txt"><span class="label" data-i="taskNext"></span><span class="caption" id="nextSub"></span></span></button>
+      <div id="nudge">
+        <div class="hint" id="nudgeHint">Not centred? Move 1 mm (or 2°) at a time, then Next step. The correction is kept for the rest of this part.</div>
+        <div class="row">
+          <button class="btn" data-n="0,0,-2">R −2°</button>
+          <button class="btn" data-n="0,1,0">Y +1 (toward robot)</button>
+          <button class="btn" data-n="0,0,2">R +2°</button>
+          <button class="btn" data-n="-1,0,0">X −1</button>
+          <button class="btn" data-n="0,-1,0">Y −1 (away)</button>
+          <button class="btn" data-n="1,0,0">X +1</button>
+        </div>
+        <div class="hint" id="nudgeOff"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="stepmode" checked><span data-i="stepMode"></span></label>
     </div>
   </div>
@@ -512,6 +528,8 @@ function renderTask(s) {
   $("taskSub").textContent = tk && tk.scene ? (t("scene")[tk.scene] || tk.scene) : "";
   const waiting = busy === "task" && tk && tk.waiting;
   $("b_next").classList.toggle("on", !!waiting);
+  const cur = tk && steps[tk.i - 1];
+  $("nudge").classList.toggle("on", !!waiting && !!cur && cur.id.startsWith("hover_") && cur.state === "done");
   if (waiting) $("nextSub").textContent = `${t("stepOf")(tk.i + 1, steps.length)}: ${it ? steps[tk.i].it : steps[tk.i].en}`;
 }
 
@@ -742,6 +760,17 @@ $("b_task").onclick = () => {
   post("/api/task/run", {step_mode:step}).then(refreshStatus);
 };
 $("b_next").onclick = () => post("/api/task/next").then(refreshStatus);
+document.querySelectorAll("#nudge [data-n]").forEach(b => b.onclick = () => {
+  const [dx, dy, dr] = b.dataset.n.split(",").map(Number);
+  b.disabled = true;
+  post("/api/task/nudge", {dx, dy, dr}).then(r => {
+    b.disabled = false;
+    if (r && r.ok) {
+      const o = Object.entries(r.off).map(([k, v]) => `${k}: X ${v[0].toFixed(0)} · Y ${v[1].toFixed(0)} · R ${v[2].toFixed(0)}°`).join("  ");
+      $("nudgeOff").textContent = "Correction " + o;
+    } else if (r) { $("nudgeOff").textContent = r.error || "Nudge refused"; }
+  });
+});
 
 /* Reset: after a collision or an error */
 let recovering = false;

@@ -20,13 +20,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "robot"))
 from fanuc_cmd import LINEAR, OPEN, CLOSE  # noqa: E402
 
 SEQUENCE = {
-    "separate": ["above_ring", "grasp_ring", "above_base", "lower_ring", "photo_check_base_ring",
-                 "above_hex", "grasp_hex", "above_base_ring", "lower_hex", "screw", "photo_check_assembled"],
-    "base_ring": ["above_hex", "grasp_hex", "above_base_ring", "lower_hex", "screw", "photo_check_assembled"],
+    "separate": ["above_ring", "hover_ring", "grasp_ring", "above_base", "hover_base", "lower_ring",
+                 "photo_check_base_ring",
+                 "above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
+                 "screw", "photo_check_assembled"],
+    "base_ring": ["above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
+                  "screw", "photo_check_assembled"],
     "assembled": [],
 }
 LABEL = {
     "above_ring": ("Go above the ring, jaws open and aligned", "Sopra l'anello, pinza aperta e allineata"),
+    "hover_ring": ("Stop just above the ring: check alignment, nudge if needed", "Fermati appena sopra l'anello: controlla, correggi se serve"),
+    "hover_hex": ("Stop just above the hexagon: check alignment, nudge if needed", "Fermati appena sopra l'esagono: controlla, correggi se serve"),
+    "hover_base": ("Hold the ring just above the base: check, nudge if needed", "Tieni l'anello appena sopra la base: controlla, correggi"),
+    "hover_base_ring": ("Hold the hexagon just above the ring: check, nudge if needed", "Tieni l'esagono appena sopra l'anello: controlla, correggi"),
     "grasp_ring": ("Go down and grip the ring", "Scendi e prendi l'anello"),
     "above_base": ("Carry the ring above the base, aligned", "Porta l'anello sopra la base, allineato"),
     "lower_ring": ("Lower the ring onto the base and release", "Appoggia l'anello sulla base e rilascia"),
@@ -109,6 +116,23 @@ class Runner:
         self.cfg = cfg or cmd.cfg
         self.parts = {}        # name -> det (x, y, angle, period)
         self.held = None       # (name, R used to grip)
+        self.off = {}          # target name -> [dx, dy, dr] nudged by the operator while hovering
+        self.focus = None      # target the gripper is currently aligned on (for nudges)
+
+    def _apply(self, key, x, y, r):
+        dx, dy, dr = self.off.get(key, (0.0, 0.0, 0.0))
+        return x + dx, y + dy, _norm(r + dr)
+
+    def nudge(self, dx, dy, dr):
+        """Operator correction while hovering: move now and remember it for the rest of this target."""
+        if not self.focus:
+            raise RuntimeError("nothing to align on right now")
+        o = self.off.setdefault(self.focus, [0.0, 0.0, 0.0])
+        o[0] += dx; o[1] += dy; o[2] += dr
+        p, _ = self.cmd.current()
+        q = list(p); q[0] += dx; q[1] += dy; q[5] = _norm(q[5] + dr)
+        self.cmd.send(LINEAR, q)
+        self.log(f"nudge {self.focus}: total offset dx={o[0]:+.1f} dy={o[1]:+.1f} dR={o[2]:+.1f}")
 
     def load_scene(self, last):
         sc = last["scene"]
@@ -119,8 +143,10 @@ class Runner:
 
     def _pick_target(self, name):
         cfg, t = self.cfg, self.cfg["task"]
-        d = self.parts[name]
+        d = dict(self.parts[name])
         r = grip_r(cfg, d.get("angle"), d.get("period", 360), name, t.get("r_home", 0))
+        d["x"], d["y"], r = self._apply(name, d["x"], d["y"], r)
+        self.focus = name
         return d, r, t["table_z"] + t["parts"][name]["grip"]
 
     def _place_target(self, name):
@@ -136,6 +162,10 @@ class Runner:
             r = min((_norm(r + k * 180) for k in (-1, 0, 1)), key=lambda v: abs(_norm(v - r_grip)))
         else:
             r = r_grip
+        key = "base" if name == "ring" else "base_ring"
+        target = dict(target)
+        target["x"], target["y"], r = self._apply(key, target["x"], target["y"], r)
+        self.focus = key
         return target, r, t["table_z"] + t["seat"][name] + t["parts"][name]["grip"]
 
     def run_step(self, sid):
@@ -151,6 +181,22 @@ class Runner:
             c._work_ready()
             c.send(OPEN)
             c.send(LINEAR, c._vertical(d["x"], d["y"], z + up, r))
+            return
+        if sid in ("hover_ring", "hover_hex"):
+            name = sid.split("_")[1]
+            d, r, z = self._pick_target(name)
+            # pad tips ~5 mm above the part top
+            zh = z0 + t["parts"][name]["height"] + t.get("pad_half", 10) + 5
+            self.log(f"{sid}: down to Z={zh:.1f} (pad tips just above the {name})")
+            c.send(LINEAR, c._vertical(d["x"], d["y"], max(zh, z), r))
+            return
+        if sid in ("hover_base", "hover_base_ring"):
+            name = "ring" if sid == "hover_base" else "hex"
+            tg, r, z = self._place_target(name)
+            # held part's bottom 5 mm above where its top will end up
+            zh = z0 + t["seat"][name] + t["parts"][name]["height"] + 5 + t["parts"][name]["grip"]
+            self.log(f"{sid}: down to Z={zh:.1f} (held {name} just above its seat)")
+            c.send(LINEAR, c._vertical(tg["x"], tg["y"], zh, r))
             return
         if sid in ("grasp_ring", "grasp_hex"):
             name = sid.split("_")[1]

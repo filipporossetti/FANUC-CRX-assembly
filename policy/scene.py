@@ -42,8 +42,10 @@ def interpret(dets, expected=None, min_fit=0.35, distractor_cost=1.2):
         best = None
         for idx in permutations(range(len(dets)), len(parts)):
             logp = sum(math.log(probs(dets[i])[p]) for i, p in zip(idx, parts))
-            extra = len(dets) - len(parts)            # unassigned detections count as distractors
-            score = logp - distractor_cost * extra
+            # unassigned detections count as distractors; a confident part detection is an unlikely
+            # distractor (a ring seen at 0.86 must not be dropped to explain the scene as base_ring)
+            score = logp - sum(max(distractor_cost, -math.log(max(1e-3, 1 - dets[j].get("conf", 0.6))))
+                               for j in range(len(dets)) if j not in idx)
             if best is None or score > best[0]:
                 best = (score, idx, logp)
         if best:
