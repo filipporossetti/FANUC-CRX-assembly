@@ -138,24 +138,37 @@ class App:
             # part model: class, rotation, scene check
             import orient, scene as scn
             from detect import parts
-            for d in parts(model, gray):
-                o = orient.orient(gray, d["box"], d["cls"])
+            def locate(d, cls):
+                # centre and rotation for the given class (the base is measured from its hole)
+                o = orient.orient(gray, d["box"], cls)
                 bx, by, bw, bh = d["box"]
                 u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
                 x, y = self.cal.to_robot(u * k, v * k)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
+                d.pop("angle", None); d.pop("period", None)
                 if o:
                     # image angle -> robot angle through the calibration (local direction)
                     a = np.radians(o[2])
                     x2, y2 = self.cal.to_robot((u + 20 * np.cos(a)) * k, (v + 20 * np.sin(a)) * k)
                     d["angle"] = float(np.degrees(np.arctan2(y2 - y, x2 - x)) % o[3])
                     d["period"] = o[3]
+            for d in parts(model, gray):
+                locate(d, d["cls"])
                 dets.append(d)
             dets.sort(key=lambda d: -d["conf"])
             sc = scn.interpret(dets)
             scene = {"scene": sc["scene"], "fit": sc.get("fit", 0), "message": sc["message"],
                      "parts": {p: dets.index(dd) for p, dd in sc.get("parts", {}).items()}}
             used = set(scene["parts"].values())
+            # The scene decides what each object is: if YOLO said "base+ring" but the only
+            # consistent scene says it is the base, show and use it as the base.
+            for p, i in scene["parts"].items():
+                d = dets[i]
+                if d["cls"] != p:
+                    self.log(f"object {i + 1}: YOLO said {d['cls']} ({d['conf']:.2f}), the scene says {p}")
+                    d["yolo_cls"] = d["cls"]
+                    d["cls"] = p
+                    locate(d, p)
             for i, d in enumerate(dets):
                 d["ignored"] = sc["scene"] != "unclear" and i not in used   # not one of the 3 parts: a distractor
             self.log(scene["message"])
