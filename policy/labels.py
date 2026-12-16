@@ -11,15 +11,24 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPS = ROOT / "data" / "snaps"
-LABELS = ROOT / "data" / "labels"
+import os
+# Which photo set the label page works on: "ext" (fixed external camera, default) or "robot" (wrist camera)
+SET = os.environ.get("MADE_LABELS", "ext")
+if SET == "ext":
+    SNAPS = ROOT / "data" / "extcam"
+    LABELS = ROOT / "data" / "labels_ext"
+else:
+    SNAPS = ROOT / "data" / "snaps"
+    LABELS = ROOT / "data" / "labels"
 CLASSES = ["base", "ring", "hex", "base_ring", "assembled"]
 WIDE_SIZE = (1024, 1272)            # photos from the wide snap pose
 FIRST_WIDE = "20261211_172341"      # first photo taken from the wide snap pose
 
 
 def photos():
-    """Wide-pose photos, oldest first."""
+    """Photos of the current set, oldest first."""
+    if SET == "ext":
+        return sorted(p.stem for p in SNAPS.glob("frame_*.png"))
     return sorted(p.stem for p in SNAPS.glob("2*.png") if p.stem[:8].isdigit() and p.stem >= FIRST_WIDE)
 
 
