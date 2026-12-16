@@ -21,7 +21,6 @@ from fanuc_cmd import LINEAR, OPEN, CLOSE  # noqa: E402
 
 SEQUENCE = {
     "separate": ["above_ring", "hover_ring", "grasp_ring", "above_base", "hover_base", "lower_ring",
-                 "photo_check_base_ring",
                  "above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
                  "screw", "photo_check_assembled"],
     "base_ring": ["above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
