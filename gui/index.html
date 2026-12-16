@@ -230,7 +230,7 @@
   <div class="sheet" id="view">
     <div id="empty"><span class="title" data-i="empty"></span><span class="caption" data-i="emptySub"></span></div>
     <canvas id="cv"></canvas>
-    <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
+    <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip" id="m_scene"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
     <div id="loading" data-i="loading"></div>
 </div>
@@ -297,6 +297,9 @@ const COPY = {
   en: {
     app:"Cobot pick", dry:"Dry run", live:"Live", contrast:"Contrast",
     banner:"Live. Commands move the robot. Keep a hand on Pause or the E-stop.",
+    ignored:"Not a part (ignored)",
+    cls:{base:"Base", ring:"Ring", hex:"Hexagon", base_ring:"Base + ring", assembled:"Assembled"},
+    scene:{separate:"3 parts apart · next: ring", base_ring:"Base + ring · next: hexagon", assembled:"Assembled · done", unclear:"Unclear scene · check the table"},
     connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", guiDown:"GUI server stopped",
     empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
     previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
@@ -326,6 +329,9 @@ const COPY = {
   it: {
     app:"Presa cobot", dry:"Prova", live:"Reale", contrast:"Contrasto",
     banner:"Reale. I comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
+    ignored:"Non è un pezzo (ignorato)",
+    cls:{base:"Base", ring:"Anello", hex:"Esagono", base_ring:"Base + anello", assembled:"Assemblato"},
+    scene:{separate:"3 pezzi separati · prossimo: anello", base_ring:"Base + anello · prossimo: esagono", assembled:"Assemblato · finito", unclear:"Scena poco chiara · controlla il tavolo"},
     connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", guiDown:"Server GUI fermo",
     empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
     previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
@@ -472,7 +478,7 @@ async function loadLast() {
   const j = await (await fetch("/api/last")).json();
   if (!j.jpg) return;
   last = j;
-  chosen = j.dets && j.dets.length ? (j.dets.find(d => d.in_box) || null) : null;   // never default to a target outside the work area
+  chosen = j.dets && j.dets.length ? (j.dets.find(d => d.in_box && !d.ignored) || null) : null;   // never default to a target outside the work area
   img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
   img.src = "data:image/jpeg;base64," + j.jpg;
 }
@@ -563,8 +569,10 @@ function draw() {
   ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
   const items = last.dets.map((det, i) => {
     const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by);
+    if (det.ignored) return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:"#9aa3ad", text:t("ignored")};
     return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? C.ok : C.stop,
-            text:`${i + 1}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)} mm`};
+            text: det.cls ? `${t("cls")[det.cls] || det.cls}${det.angle != null ? "  " + fmt(det.angle, 0) + "°" : ""}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)}`
+                          : `${i + 1}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)} mm`};
   });
   items.forEach(it => brackets(ctx, it.box, it.color, d));
   if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
@@ -572,6 +580,10 @@ function draw() {
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
   $("m_count").textContent = t("parts")(last.dets.length);
+  const sc = last.scene;
+  $("m_scene").style.display = sc ? "" : "none";
+  if (sc) { $("m_scene").textContent = t("scene")[sc.scene] || sc.scene; $("m_scene").title = sc.message;
+            $("m_scene").className = "chip on " + (sc.scene === "unclear" ? "warn" : ""); }
   if (S && S.detector) { $("m_det").textContent = `${t("detector")}: ${S.detector === "blob" ? "blob" : "YOLO " + S.detector}`; $("m_det").classList.add("on"); }
   ["m_time", "m_count", "legend"].forEach(id => $(id).classList.add("on"));
   $("m_prev").classList.toggle("on", !!last.preview); $("m_prev").style.display = last.preview ? "" : "none";

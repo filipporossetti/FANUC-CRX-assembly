@@ -67,6 +67,46 @@ class Detector:
         return out
 
 
+def _iou(a, b):
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    iw, ih = max(0, min(ax2, bx2) - max(ax1, bx1)), max(0, min(ay2, by2) - max(ay1, by1))
+    inter = iw * ih
+    return inter / ((ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter + 1e-9)
+
+
+def parts(model, gray, keep=0.25):
+    """Multi-class detection with a probability for every class of each object.
+    YOLO is run with a low threshold and per-class NMS, so one object can come back as several
+    boxes with different classes; boxes that overlap are merged into one object whose class
+    probabilities are the confidences of those boxes. -> [{cls, conf, probs, box(x,y,w,h)}]"""
+    names = model.names
+    rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    res = model.predict(rgb, conf=0.03, iou=0.5, verbose=False, agnostic_nms=False)[0]
+    cand = sorted(((b.xyxy[0].tolist(), names[int(b.cls[0])], float(b.conf[0])) for b in res.boxes),
+                  key=lambda c: -c[2])
+    objs = []
+    for xyxy, c, conf in cand:
+        for o in objs:
+            if _iou(o["xyxy"], xyxy) > 0.5:
+                o["raw"][c] = max(o["raw"].get(c, 0), conf)
+                break
+        else:
+            objs.append({"xyxy": xyxy, "raw": {c: conf}})
+    out = []
+    for o in objs:
+        top = max(o["raw"], key=o["raw"].get)
+        if o["raw"][top] < keep:
+            continue
+        floor = 0.02
+        tot = sum(max(o["raw"].get(n, 0), floor) for n in names.values())
+        probs = {n: max(o["raw"].get(n, 0), floor) / tot for n in names.values()}
+        x1, y1, x2, y2 = o["xyxy"]
+        out.append({"cls": top, "conf": o["raw"][top], "probs": probs,
+                    "box": [int(x1), int(y1), int(x2 - x1), int(y2 - y1)]})
+    return out
+
+
 def make_dataset(images, out_dir, class_id=0):
     """Pre-label images with the blob detector in YOLO format, to check and fix by hand."""
     out = Path(out_dir)

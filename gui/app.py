@@ -118,18 +118,45 @@ class App:
         preview = img.width < 600          # 320 x 256 Touch Up preview; 636 x 512 is the normal fast image
         if preview:
             self.log(f"WARNING: {img.width}x{img.height} preview image, not a full snap: coordinates scaled x{k:.2f}")
-        dets = []
-        for u, v, score, box in self.det(gray):
-            x, y = self.cal.to_robot(u * k, v * k)
-            dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
-                         "in_box": self._inside(x, y)})
+        dets, scene = [], None
+        model = self.det.model
+        if model is not None and "assembled" in model.names.values():
+            # part model: class, rotation, scene check
+            import orient, scene as scn
+            from detect import parts
+            for d in parts(model, gray):
+                o = orient.orient(gray, d["box"], d["cls"])
+                bx, by, bw, bh = d["box"]
+                u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
+                x, y = self.cal.to_robot(u * k, v * k)
+                d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
+                if o:
+                    # image angle -> robot angle through the calibration (local direction)
+                    a = np.radians(o[2])
+                    x2, y2 = self.cal.to_robot((u + 20 * np.cos(a)) * k, (v + 20 * np.sin(a)) * k)
+                    d["angle"] = float(np.degrees(np.arctan2(y2 - y, x2 - x)) % o[3])
+                    d["period"] = o[3]
+                dets.append(d)
+            dets.sort(key=lambda d: -d["conf"])
+            sc = scn.interpret(dets)
+            scene = {"scene": sc["scene"], "fit": sc.get("fit", 0), "message": sc["message"],
+                     "parts": {p: dets.index(dd) for p, dd in sc.get("parts", {}).items()}}
+            used = set(scene["parts"].values())
+            for i, d in enumerate(dets):
+                d["ignored"] = sc["scene"] != "unclear" and i not in used   # not one of the 3 parts: a distractor
+            self.log(scene["message"])
+        else:
+            for u, v, score, box in self.det(gray):
+                x, y = self.cal.to_robot(u * k, v * k)
+                dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
+                             "in_box": self._inside(x, y)})
         small = img.copy()
         small.thumbnail((800, 800))
         buf = io.BytesIO()
         small.save(buf, "JPEG", quality=85)
         self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
                      "scale": k, "preview": preview,
-                     "dets": dets, "time": info.get("time"), "process": info.get("process")}
+                     "dets": dets, "scene": scene, "time": info.get("time"), "process": info.get("process")}
         self.img_seq += 1
         self.last["seq"] = self.img_seq
         self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
