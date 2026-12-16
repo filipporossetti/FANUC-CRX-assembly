@@ -39,8 +39,8 @@ task:
     hex:  {height: 30, grip: 18}       # a bit above the middle: pads stay clear of the ring below
   seat:                   # bottom of the placed part above the table, once seated
     ring: 10              # base+ring stack is 30 mm, ring 20 mm -> ring bottom 10 mm above the table
-    hex: 30               # hexagon starts on top of the stack (30 mm), then the screw step turns it
+    hex: 20               # hexagon resting on the ring thread: top at 50 mm, bottom at 20 (user 2026-12-16); screwed in: top at 40
   angle_offset: {ring: 0, hex: 0}
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position
-  screw: {step_deg: 60, steps: 3, down_mm: 0}
+  screw: {step_deg: 60, total_down: 10, pitch: null}   # goes down 10 mm in all (50 -> 40 mm stack); pitch = mm per turn, to measure

@@ -218,7 +218,7 @@ class Runner:
         if sid in ("lower_ring", "lower_hex"):
             name = sid.split("_")[1]
             tg, r, z = self._place_target(name)
-            clear = t.get("place_clearance", 3)
+            clear = t.get("place_clearance", 3) if name == "ring" else 1   # the hexagon must rest on the thread
             self.log(f"{sid}: down to Z={z + clear:.1f}" + (", release, up" if name == "ring" else ", keep holding"))
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + clear, r))
             if name == "ring":
@@ -256,7 +256,15 @@ class Runner:
                 self.held = None
         elif sid == "screw":
             s = t.get("screw") or {}
-            c.screw(s.get("step_deg", 60), s.get("steps", 3), s.get("down_mm", 0))
+            step = s.get("step_deg", 60)
+            if s.get("pitch"):
+                import math
+                per = s["pitch"] * step / 360.0                    # follow the thread down
+                n = max(1, math.ceil(s.get("total_down", 10) / per))
+            else:
+                per, n = 0.0, s.get("steps", 3)                     # pitch unknown: turn in place
+            self.log(f"screw: {n} x {step} deg, {per:.2f} mm down each")
+            c.screw(step, n, per)
             self.held = None
         elif sid.startswith("photo_check_"):
             want = sid.replace("photo_check_", "")
