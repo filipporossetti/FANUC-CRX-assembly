@@ -19,7 +19,7 @@ approach_mm: 60                     # stop this far above the part before going 
 # Every move target must be inside this box (World, mm), or it is refused.
 work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
 work_y: [-860, -400]
-work_z: [-160, 820]   # 2026-12-16: pad middle >= 7 mm above the table (table_z -166.9), so the jaw tips stay clear
+work_z: [-160, 820]   # tool point = pad tips: never closer than 7 mm to the table (table_z -166.9)
 cmd_timeout_s: 60
 
 # --- joint-angle moves (PC_SERVER command 6, see robot/PC_SERVER_cmd6.md) ---
@@ -30,13 +30,13 @@ vertical_wp: [180.0, 0.0] # W, P of a vertical gripper
 
 # --- assembly task (policy/task.py). null = still to measure: the task refuses to run ---
 task:
-  pad_half: 10            # half height of the pads: their tips are this far below the pad middle
+  pad_half: 0             # the tool point (Z 190) is at the pad TIPS: the ring collision at Z -146.8 = ring top (2026-12-16)
   table_z: -166.9         # middle of the pads level with the table (5 touches 2026-12-16)
   jaw_r0: -73.8           # gripper R at which the jaws close along robot X (seen on the robot 2026-12-16)
   r_home: -73.8             # R of the vertical work pose (keeps J6 near the middle)
   parts:
-    ring: {height: 20, grip: 10}       # grip = height of the pad middle above the part bottom (mm)
-    hex:  {height: 30, grip: 28}       # near the top: the pads must stay above the ring while it screws down
+    ring: {height: 20, grip: 7}        # grip = height of the pad TIPS above the part bottom (mm)
+    hex:  {height: 30, grip: 21}       # tips 21 mm up: 9 mm of pad on the hexagon, and the tips stay above the ring top all the way down
   seat:                   # bottom of the placed part above the table, once seated
     ring: 10              # base+ring stack is 30 mm, ring 20 mm -> ring bottom 10 mm above the table
     hex: 20               # hexagon resting on the ring thread: top at 50 mm, bottom at 20 (user 2026-12-16); screwed in: top at 40

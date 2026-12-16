@@ -4,9 +4,9 @@ plan(scene, dets) turns the scene seen in the last photo into a list of steps. E
 small dict the GUI can show; run_step() executes one step with the robot Commander.
 
 Geometry, all heights from robot/config.yaml `task:` (measured on the parts, mm):
-  table_z            tool point (middle of the pads) level with the table surface
+  table_z            tool point (the pad tips) level with the table surface
   parts.<name>.height   part height on the table
-  parts.<name>.grip     height above the part's bottom where the middle of the pads goes
+  parts.<name>.grip     height above the part bottom where the pad tips go
   seat.<name>           where the bottom of the placed part ends up, above the table
   jaw_r0             gripper R at which the jaws close along the robot +X axis
   angle_offset.<name>   extra rotation so the jaws close on the right faces of the part
