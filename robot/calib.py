@@ -48,14 +48,15 @@ def read_robot_xy(robot, want_tool=1):
     return val["X"], val["Y"], val["Z"]
 
 
-def _terms(u, v):
+def _terms(u, v, norm=(636.0, 512.0, 636.0, 512.0)):
     """Cubic terms of the normalised pixel position (for the lens-distortion correction)."""
-    x, y = (u - 636.0) / 636.0, (v - 512.0) / 512.0
+    x, y = (u - norm[0]) / norm[2], (v - norm[1]) / norm[3]
     return np.array([1, x, y, x * x, x * y, y * y, x ** 3, x * x * y, x * y * y, y ** 3])
 
 
 class Calib:
-    def __init__(self, H, z, frame=0, corr=None):
+    def __init__(self, H, z, frame=0, corr=None, norm=None):
+        self.norm = tuple(norm) if norm else (636.0, 512.0, 636.0, 512.0)
         self.H = np.asarray(H, dtype=float)
         self.z = z          # pick height in the same frame (mm), from the points
         self.frame = frame
@@ -65,7 +66,7 @@ class Calib:
         p = self.H @ np.array([u, v, 1.0])
         x, y = p[0] / p[2], p[1] / p[2]
         if self.corr is not None:
-            dx, dy = _terms(u, v) @ self.corr
+            dx, dy = _terms(u, v, self.norm) @ self.corr
             x, y = x + dx, y + dy
         return float(x), float(y)
 
@@ -75,7 +76,7 @@ class Calib:
     @classmethod
     def load(cls, path):
         d = json.loads(Path(path).read_text())
-        return cls(d["H"], d["z"], d.get("frame", 0), d.get("corr"))
+        return cls(d["H"], d.get("z", 0), d.get("frame", 0), d.get("corr"), d.get("norm"))
 
 
 def fit(rows, model="affine"):
