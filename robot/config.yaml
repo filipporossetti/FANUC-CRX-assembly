@@ -43,4 +43,4 @@ task:
   angle_offset: {ring: 0, hex: 0}
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position
-  screw: {step_deg: 60, total_down: 10, pitch: 6.7, ring_top: 30, tip_clear: 1}   # ~1.5 turns for 10 mm (user); stops early if the pad tips would reach the ring top
+  screw: {step_deg: -60, total_down: 10, pitch: 6.7, ring_top: 30, tip_clear: 1}   # ~1.5 turns for 10 mm (user); stops early if the pad tips would reach the ring top

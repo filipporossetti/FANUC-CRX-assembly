@@ -133,6 +133,21 @@ class Runner:
         self.cmd.check_pose(q)
         self.cmd.send(LINEAR, q)
         self.log(f"nudge {self.focus}: total offset dx={o[0]:+.1f} dy={o[1]:+.1f} dz={o[3]:+.1f} dR={o[2]:+.1f}")
+        # keep every correction on disk: repeated offsets in the same direction are a calibration error to fix
+        try:
+            import csv, time
+            f = Path(__file__).resolve().parents[1] / "data" / "nudges.csv"
+            d = self.parts.get(self.focus) or {}
+            new = not f.exists()
+            with open(f, "a", newline="") as fh:
+                w = csv.writer(fh)
+                if new:
+                    w.writerow(["time", "target", "x", "y", "u", "v", "angle", "dx", "dy", "dz", "dr"])
+                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), self.focus, round(d.get("x", 0), 1), round(d.get("y", 0), 1),
+                            round(d.get("u", 0), 1), round(d.get("v", 0), 1), round(d.get("angle") or 0, 1),
+                            o[0], o[1], o[3], o[2]])
+        except Exception as e:
+            self.log(f"(could not save the nudge: {e})")
 
     def load_scene(self, last):
         sc = last["scene"]
