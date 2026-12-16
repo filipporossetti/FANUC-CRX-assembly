@@ -44,3 +44,10 @@ task:
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position
   screw: {step_deg: -60, total_down: 10, pitch: 6.7, ring_top: 30, tip_clear: 1}   # ~1.5 turns for 10 mm (user); stops early if the pad tips would reach the ring top
+
+# Parts are tall and the camera looks at them from 63 cm: a part away from the image centre is seen
+# shifted outwards. Fitted on the operator nudges of 2026-12-16 (ring/hex picks needed +2..3 mm toward the centre).
+parallax:
+  cam_xy: [11.6, -590.4]  # table point straight below the camera (image centre)
+  cam_h: 630              # camera height above the table (mm)
+  h: {ring: 6, hex: 10, base: 0, base_ring: 0, assembled: 0}   # effective height of the outline the camera sees (mm)

@@ -273,7 +273,7 @@ class Runner:
             step = s.get("step_deg", 60)
             if s.get("pitch"):
                 import math
-                per = s["pitch"] * step / 360.0                    # follow the thread down
+                per = s["pitch"] * abs(step) / 360.0               # follow the thread down (either turn direction)
                 down = s.get("total_down", 10)
                 # the pad tips must stay above the ring top, or the jaws hit the ring
                 hx = t["parts"]["hex"]
@@ -282,7 +282,7 @@ class Runner:
                 if room < down:
                     self.log(f"screw: only {max(room, 0):.1f} of {down} mm possible before the pads reach the ring top")
                     down = max(room, 0)
-                n = max(1, math.floor(down / per)) if down > 0 else 1
+                n = max(1, round(down / per)) if down > 0 else 1
                 if down <= 0:
                     per = 0.0
             else:

@@ -144,6 +144,13 @@ class App:
                 bx, by, bw, bh = d["box"]
                 u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
                 x, y = self.cal.to_robot(u * k, v * k)
+                px = self.cmd.cfg.get("parallax") or {}
+                hh = (px.get("h") or {}).get(cls, 0)
+                if hh:
+                    # a tall part away from the image centre is seen shifted outwards: pull it back
+                    cx, cy = px["cam_xy"]
+                    f = hh / px.get("cam_h", 630)
+                    x, y = x + (cx - x) * f, y + (cy - y) * f
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
                 d.pop("angle", None); d.pop("period", None)
                 if o:
