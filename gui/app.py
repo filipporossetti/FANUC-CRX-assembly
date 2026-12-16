@@ -34,6 +34,10 @@ SNAPS = ROOT / "data" / "snaps"
 CAL_W = 1272  # width of the images the calibration was made on
 
 
+sys.path.insert(0, str(ROOT / "policy"))
+import task as tasklib  # noqa: E402
+
+
 class App:
     def __init__(self, model=None):
         self.logs = []
@@ -46,6 +50,8 @@ class App:
         self.lock = threading.Lock()
         self.last = None              # last image result
         self.img_seq = 0              # bumped on every new image: the page reloads when it changes
+        self.task = None              # {"steps": [...], "i": current, "step_mode", "waiting", "error"}
+        self.task_go = threading.Event()
 
     def log(self, msg):
         line = time.strftime("%H:%M:%S ") + str(msg)
@@ -55,7 +61,8 @@ class App:
     # -- read-only status ---------------------------------------------------
     def status(self):
         out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
-               "detector": self.det_name}
+               "detector": self.det_name, "task": self.task,
+               "task_missing": tasklib.missing_config(self.cmd.cfg)}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
             blk = txt.split("CURRENT WORLD POSITION:")[1]
@@ -157,6 +164,10 @@ class App:
         self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
                      "scale": k, "preview": preview,
                      "dets": dets, "scene": scene, "time": info.get("time"), "process": info.get("process")}
+        if scene and self.busy != "task":
+            pl = tasklib.plan(scene, dets)
+            self.task = {"steps": pl["steps"], "i": -1, "waiting": False, "scene": scene["scene"],
+                         "error": None if pl["ok"] else pl["error"], "message": pl.get("message")}
         self.img_seq += 1
         self.last["seq"] = self.img_seq
         self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
@@ -172,6 +183,56 @@ class App:
         before = self.robot.status().get("ustick")
         self.cmd.snap()
         self.grab(None if self.cmd.dry_run else before)
+
+    def _snap_for_task(self):
+        self.snap()
+        return self.last
+
+    def pick_part(self, i, back):
+        d = self.last["dets"][i]
+        cfg = self.cmd.cfg
+        name = d.get("cls")
+        if name not in ("ring", "hex"):
+            raise RuntimeError(f"Picking a '{name}' is not set up (only ring and hexagon are picked in the task).")
+        miss = [m for m in tasklib.missing_config(cfg) if m in ("table_z", "jaw_r0") or m.startswith(f"parts.{name}")]
+        if miss:
+            raise RuntimeError("Measure first (robot/config.yaml, task): " + ", ".join(miss))
+        r = tasklib.grip_r(cfg, d.get("angle"), d.get("period", 360), name, cfg["task"].get("r_home", 0))
+        z = cfg["task"]["table_z"] + cfg["task"]["parts"][name]["grip"]
+        self.log(f"pick {name} at X={d['x']:.1f} Y={d['y']:.1f}, R={r:.1f}, Z={z:.1f}")
+        self.cmd.pick_at(d["x"], d["y"], z, r)
+        if back:
+            self.cmd.goto_snap()
+
+    def run_task(self, step_mode):
+        cfg = self.cmd.cfg
+        if self.cmd.dry_run and tasklib.missing_config(cfg):
+            cfg = tasklib.with_placeholders(cfg)
+            self.log("dry run: unmeasured task values replaced by placeholders, just to preview the steps")
+        runner = tasklib.Runner(self.cmd, self._snap_for_task, self.log, cfg)
+        runner.load_scene(self.last)
+        steps = self.task["steps"]
+        for i, s in enumerate(steps):
+            self.task["i"] = i
+            if step_mode:
+                self.task["waiting"] = True
+                self.task_go.clear()
+                while not self.task_go.wait(0.2):
+                    if self.cmd.cancel.is_set():
+                        raise RuntimeError("Task cancelled.")
+                self.task["waiting"] = False
+            s["state"] = "running"
+            self.log(f"task step {i + 1}/{len(steps)}: {s['en']}")
+            try:
+                runner.run_step(s["id"])
+            except Exception as e:
+                s["state"] = "failed"
+                self.task["error"] = str(e)
+                raise
+            s["state"] = "done"
+        self.task["i"] = len(steps)
+        self.log("task finished")
+        self.cmd.goto_snap()
 
     def pick(self, x, y, back):
         self.log(f"pick at X={x:.1f} Y={y:.1f}")
@@ -219,6 +280,31 @@ class App:
             return self.run("open", lambda: c.send(fanuc_cmd.OPEN))
         if path == "/api/close":
             return self.run("close", lambda: c.send(fanuc_cmd.CLOSE))
+        if path == "/api/task/plan":
+            if not self.last or not self.last.get("scene"):
+                return {"ok": False, "error": "Take a photo with the part model first."}
+            pl = tasklib.plan(self.last["scene"], self.last["dets"])
+            if pl["ok"]:
+                self.task = {"steps": pl["steps"], "i": -1, "waiting": False, "error": None,
+                             "scene": pl.get("scene"), "message": pl.get("message")}
+            return pl
+        if path == "/api/task/run":
+            if not self.task or not self.task["steps"]:
+                return {"ok": False, "error": "No task planned: take a photo first."}
+            miss = tasklib.missing_config(c.cfg)
+            if miss and not c.dry_run:
+                return {"ok": False, "error": "Measure first (robot/config.yaml, task): " + ", ".join(miss)}
+            if not c.cfg.get("joint_cmd") and not c.dry_run:
+                return {"ok": False, "error": "PC_SERVER needs command 6 (joint angles) for the task."}
+            for s in self.task["steps"]:
+                s["state"] = "todo"
+            self.task.update(i=0, error=None, step_mode=bool(body.get("step_mode", True)))
+            return self.run("task", lambda: self.run_task(self.task["step_mode"]))
+        if path == "/api/task/next":
+            self.task_go.set()
+            return {"ok": True}
+        if path == "/api/pick" and "i" in body:
+            return self.run("pick", lambda: self.pick_part(int(body["i"]), bool(body.get("back"))))
         if path == "/api/pick":
             if "u" in body:
                 x, y = self.cal.to_robot(float(body["u"]), float(body["v"]))

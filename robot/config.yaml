@@ -19,5 +19,27 @@ approach_mm: 60                     # stop this far above the part before going 
 # Every move target must be inside this box (World, mm), or it is refused.
 work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
 work_y: [-860, -400]
-work_z: [-115, 820]   # raised 2026-12-11 for the high snap pose
+work_z: [-160, 820]   # 2026-12-16: pad middle >= 7 mm above the table (table_z -166.9), so the jaw tips stay clear
 cmd_timeout_s: 60
+
+# --- joint-angle moves (PC_SERVER command 6, see robot/PC_SERVER_cmd6.md) ---
+joint_cmd: false          # set true once command 6 is in PC_SERVER
+snap_joints: [-94.67, -4.49, 24.16, 178.50, 25.25, 89.48]   # photo pose, read 2026-12-16
+work_joints: null         # gripper vertical above the table centre: filled in on the robot
+vertical_wp: [180.0, 0.0] # W, P of a vertical gripper
+
+# --- assembly task (policy/task.py). null = still to measure: the task refuses to run ---
+task:
+  table_z: -166.9         # middle of the pads level with the table (5 touches 2026-12-16)
+  jaw_r0: null            # gripper R at which the jaws close along robot +X
+  r_home: 4.6             # R of the vertical work pose (keeps J6 near the middle)
+  parts:
+    ring: {height: null, grip: null}   # grip = height of the pad middle above the part bottom
+    hex:  {height: null, grip: null}
+  seat:                   # bottom of the placed part above the table, once seated
+    ring: null
+    hex: null
+  angle_offset: {ring: 0, hex: 0}
+  ring_on_base: 0         # ring angle relative to the base flat when seated
+  place_clearance: 3      # open this many mm above the seated position
+  screw: {step_deg: 60, steps: 3, down_mm: 0}

@@ -33,8 +33,9 @@ from fanuc_snap import Robot  # noqa: E402
 
 R_CMD = 31
 R_POSE = [32, 33, 34, 35, 36, 37]
-JOINT, LINEAR, OPEN, CLOSE, SNAP = 1, 2, 3, 4, 5
-NAMES = {JOINT: "joint move", LINEAR: "linear move", OPEN: "gripper open", CLOSE: "gripper close", SNAP: "snap"}
+JOINT, LINEAR, OPEN, CLOSE, SNAP, JOINTS = 1, 2, 3, 4, 5, 6
+NAMES = {JOINT: "joint move", LINEAR: "linear move", OPEN: "gripper open", CLOSE: "gripper close", SNAP: "snap",
+         JOINTS: "joint move (joint angles)"}
 
 
 class Busy(RuntimeError):
@@ -158,6 +159,14 @@ class Commander:
         """Joint move to the photo pose. Safe from anywhere: first a straight lift if the
         gripper is near the table, and refuse if J6 is on another turn (it would hit
         its limit, MOTN-017)."""
+        if self.cfg.get("joint_cmd") and self.cfg.get("snap_joints"):
+            # joint angles carry the arm configuration: no turn-number problems
+            if not self.dry_run:
+                pose, _ = self.current()
+                if pose[2] < self.cfg.get("safe_z", 200):
+                    self.send(LINEAR, pose[:2] + [float(self.cfg.get("safe_z", 200))] + pose[3:])
+            self.move_joints(self.cfg["snap_joints"])
+            return
         if not self.dry_run:
             pose, turns = self.current()
             bad = [f"J{j} (turn {t})" for j, t in zip((4, 5, 6), turns) if t != 0]
@@ -170,6 +179,77 @@ class Commander:
 
     def snap(self):
         self.send(SNAP)
+
+    # -- task moves (gripper vertical, from the work pose) --------------------
+    def move_joints(self, joints):
+        """Joint move given as joint angles J1..J6 (PC_SERVER command 6). Joint angles carry the arm
+        configuration, so this is how we switch between the photo pose and the vertical work pose."""
+        if not self.cfg.get("joint_cmd"):
+            raise RuntimeError("PC_SERVER has no joint-angle command yet (add command 6, then set joint_cmd: true).")
+        if self.cancel.is_set():
+            raise RuntimeError("Sequence cancelled.")
+        if self.dry_run:
+            self.log(f"[dry run] joint angles {[round(j, 1) for j in joints]}")
+            return
+        if self.state() != 0:
+            raise Busy("The robot is still busy with the last command, or PC_SERVER is not running.")
+        for reg, v in zip(R_POSE, joints):
+            write_reg(self.robot, reg, round(float(v), 3))
+        write_reg(self.robot, R_CMD, JOINTS, real=False)
+        self.log(f"sent: joint angles {[round(j, 1) for j in joints]}")
+        self.wait_done()
+
+    def goto_work(self):
+        """Gripper vertical above the table, wrist in the middle of its range."""
+        self.move_joints(self.cfg["work_joints"])
+
+    def _vertical(self, x, y, z, r):
+        w, p = self.cfg.get("vertical_wp", [180.0, 0.0])
+        return [x, y, z, w, p, r]
+
+    def _work_ready(self):
+        """Make sure the wrist is in the work configuration before Cartesian moves."""
+        if self.dry_run:
+            return
+        pose, turns = self.current()
+        if abs(((pose[3] - 180) + 180) % 360 - 180) > 20 or any(turns):
+            self.goto_work()
+
+    def pick_at(self, x, y, z, r):
+        up = z + self.cfg["approach_mm"]
+        above, down = self._vertical(x, y, up, r), self._vertical(x, y, z, r)
+        self.check_pose(above); self.check_pose(down)
+        self._work_ready()
+        self.send(OPEN)
+        self.send(LINEAR, above)
+        self.send(LINEAR, down)
+        self.send(CLOSE)
+        self.send(LINEAR, above)
+
+    def place_at(self, x, y, z, r, keep_closed=False):
+        """Down onto the base until the part is seated + clearance, open (unless the screw step follows), up."""
+        clear = self.cfg["task"].get("place_clearance", 3)
+        up = z + self.cfg["approach_mm"]
+        above, down = self._vertical(x, y, up, r), self._vertical(x, y, z + clear, r)
+        self.check_pose(above); self.check_pose(down)
+        self.send(LINEAR, above)
+        self.send(LINEAR, down)
+        if not keep_closed:
+            self.send(OPEN)
+            self.send(LINEAR, above)
+
+    def screw(self, step_deg, steps, down_mm):
+        """Turn the held hexagon: turn, open, turn back, close; repeat. J6 never goes far from where it started."""
+        pose, _ = self.current() if not self.dry_run else ([0, 0, 0, 180, 0, 0], None)
+        x, y, z, w, p, r = pose
+        for i in range(steps):
+            zt = z - down_mm * (i + 1)
+            self.send(LINEAR, [x, y, zt, w, p, ((r + step_deg + 180) % 360) - 180])
+            self.send(OPEN)
+            self.send(LINEAR, [x, y, zt, w, p, r])
+            if i < steps - 1:
+                self.send(CLOSE)
+        self.send(LINEAR, [x, y, z + self.cfg["approach_mm"], w, p, r])
 
     def pick(self, x, y):
         """Open, above the part, down, close, back up. Orientation and height from config."""

@@ -117,6 +117,8 @@
   #others button.sel { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
 
   /* ---------- rail (frame) ---------- */
+  #duo { width:min(100%, calc(52vh * 1272 / 1024)); display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-4); align-items:start; flex:none; }
+  @media (max-width:1100px) { #duo { grid-template-columns:1fr; } }
   aside { padding:0 var(--sp-5) var(--sp-5); overflow:auto; display:flex; flex-direction:column; gap:var(--sp-4); }
   .card { background:var(--sheet); border-radius:var(--r-card); padding:var(--sp-4); border:1px solid transparent;
           transition:background var(--t-quick) linear, border-color var(--t-quick) linear; }
@@ -139,6 +141,24 @@
   #recover { display:none; background:var(--warn-soft); border-color:var(--warn-edge); }
   #recover.on { display:block; }
   #recover > .label { color:var(--warn); }
+  .plist { display:flex; flex-direction:column; gap:var(--sp-1); margin:var(--sp-2) 0 var(--sp-3); }
+  .plist:empty::before { content:attr(data-empty); color:var(--muted); font-size:14px; }
+  .prow { display:grid; grid-template-columns:14px 1fr auto; align-items:center; gap:var(--sp-2); min-height:44px; padding:0 var(--sp-3);
+          border:1px solid var(--control); border-radius:var(--r-ctl); background:var(--sheet); cursor:pointer; text-align:left; font:inherit; color:inherit; }
+  .prow .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); }
+  .prow b { font-weight:600; } .prow small { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .prow.sel { border-color:var(--accent); background:var(--accent-soft); }
+  .prow.ign { cursor:default; border-style:dashed; color:var(--muted); } .prow.ign .dot { background:#9aa3ad; }
+  .prow.out .dot { background:var(--stop); }
+  .tsteps { list-style:none; margin:var(--sp-2) 0 var(--sp-3); padding:0; counter-reset:t; }
+  .tsteps li { counter-increment:t; display:flex; gap:var(--sp-2); align-items:center; min-height:32px; font-size:15px; color:var(--muted); }
+  .tsteps li::before { content:counter(t); width:24px; height:24px; flex:none; border-radius:50%; background:var(--raised); display:grid; place-items:center; font-size:12px; font-weight:700; }
+  .tsteps li.running { color:var(--text); font-weight:600; } .tsteps li.running::before { background:var(--accent); color:#fff; }
+  .tsteps li.done { color:var(--text); } .tsteps li.done::before { content:"✓"; background:var(--ok-soft); color:var(--ok); }
+  .tsteps li.failed { color:var(--stop); } .tsteps li.failed::before { content:"!"; background:var(--stop); color:#fff; }
+  .tsteps li.next { color:var(--text); }
+  #tmsg { font-size:14px; color:var(--muted); margin-bottom:var(--sp-2); } #tmsg.warn { color:var(--warn); } #tmsg.stop { color:var(--stop); }
+  #b_next { display:none; } #b_next.on { display:flex; }
   .steps-list { margin:var(--sp-2) 0 var(--sp-3); padding-left:20px; font-size:15px; line-height:22px; }
   .steps-list li { margin-bottom:var(--sp-1); }
   #livenote { display:none; background:var(--stop-soft); border-color:var(--stop-edge); color:var(--stop); font-weight:700; }
@@ -242,6 +262,29 @@
         <div class="tags" id="tags"></div>
       </div>
       <div id="others"></div>
+    </div>
+<div id="duo">
+    <div class="card">
+    <h2 data-i="taskH"></h2>
+    <div id="tmsg"></div>
+    <ol class="tsteps" id="tsteps"></ol>
+    <div class="stack">
+      <button class="btn" id="b_task" disabled><span class="txt"><span class="label" data-i="taskRun"></span><span class="caption" id="taskSub"></span></span></button>
+      <button class="btn primary" id="b_next"><span class="txt"><span class="label" data-i="taskNext"></span><span class="caption" id="nextSub"></span></span></button>
+      <label class="chk"><input type="checkbox" id="stepmode" checked><span data-i="stepMode"></span></label>
+    </div>
+  </div>
+
+    <div class="card">
+    <h2 data-i="partsH"></h2>
+    <div class="plist" id="plist" data-empty=""></div>
+    <div class="stack">
+      <button class="btn" id="b_pick" disabled><span class="txt"><span class="label" id="pickLabel"></span><span class="caption" id="pickSub"></span></span></button>
+      <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
+    </div>
+  </div>
+
+</div>
 </main>
 
 <aside>
@@ -260,12 +303,7 @@
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
 
   <div class="card">
-    <h2 data-i="steps"></h2>
-    <div class="stack">
-      <button class="btn" id="b_snap"><span class="n">1</span><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
-      <button class="btn" id="b_pick" disabled><span class="n">2</span><span class="txt"><span class="label" data-i="s3"></span><span class="caption" id="pickSub"></span></span></button>
-      <label class="chk"><input type="checkbox" id="back" checked><span data-i="back"></span></label>
-    </div>
+    <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
   </div>
 
   <div class="card">
@@ -298,6 +336,14 @@ const COPY = {
     app:"Cobot pick", dry:"Dry run", live:"Live", contrast:"Contrast",
     banner:"Live. Commands move the robot. Keep a hand on Pause or the E-stop.",
     ignored:"Not a part (ignored)",
+    confirmTask:"Run the whole task without stopping between steps? Keep a hand on the E-stop.",
+    taskH:"Assembly task", taskRun:"Run the task", taskNext:"Next step", stepMode:"Step by step: wait for me before every step",
+    partsH:"Parts found", partsEmpty:"Take a photo to find the parts.", pickSel:n => `Pick the ${n}`, pickNone:"Pick the selected part",
+    pickChoose:"Choose a part in the list or on the photo", pickNo:"Only the ring and the hexagon can be picked",
+    taskNoPhoto:"Take a photo: the task is planned from what the camera sees.",
+    taskMissing:m => `Before running: measure ${m} (robot/config.yaml, task).`, taskCmd6:"PC_SERVER needs command 6 (joint angles).",
+    taskReady:n => `${n} steps, planned from the last photo`, taskDone:"Task finished ✓", taskWait:"Waiting for you: press Next step",
+    stepOf:(i, n) => `Step ${i} of ${n}`,
     cls:{base:"Base", ring:"Ring", hex:"Hexagon", base_ring:"Base + ring", assembled:"Assembled"},
     scene:{separate:"3 parts apart · next: ring", base_ring:"Base + ring · next: hexagon", assembled:"Assembled · done", unclear:"Unclear scene · check the table"},
     connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", guiDown:"GUI server stopped",
@@ -321,7 +367,7 @@ const COPY = {
     actIdle:"Ready", actIdleSub:"Waiting for a command.",
     actWait:"Waiting for PC_SERVER", actWaitSub:"Start it on the tablet, then try again.",
     actOff:"Robot not reachable", actOffSub:"Check the cable to port CD38A.",
-    busy:{ "snap":["Taking a photo", "The Mac finds the part."], "pick":["Picking", "Open, approach, down, close, up."],
+    busy:{ "task":["Running the task", "Follow the steps in the Task card."], "snap":["Taking a photo", "The Mac finds the part."], "pick":["Picking", "Open, approach, down, close, up."],
            "go to snap":["Going to the photo position", "Joint move at 20%."], "image":["Loading the photo", ""],
            "open":["Opening the gripper", ""], "close":["Closing the gripper", ""] },
     confirmLive:"Live mode: commands will move the robot.\n\n• PC_SERVER is running on the tablet\n• the area is clear\n• your hand is on Pause or the E-stop\n\nSwitch to live?",
@@ -330,6 +376,14 @@ const COPY = {
     app:"Presa cobot", dry:"Prova", live:"Reale", contrast:"Contrasto",
     banner:"Reale. I comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
     ignored:"Non è un pezzo (ignorato)",
+    confirmTask:"Eseguire tutto il compito senza fermarsi tra i passi? Tieni una mano sull'E-stop.",
+    taskH:"Assemblaggio", taskRun:"Avvia il compito", taskNext:"Passo successivo", stepMode:"Passo per passo: aspetta me prima di ogni passo",
+    partsH:"Pezzi trovati", partsEmpty:"Scatta una foto per trovare i pezzi.", pickSel:n => `Prendi: ${n}`, pickNone:"Prendi il pezzo scelto",
+    pickChoose:"Scegli un pezzo nella lista o sulla foto", pickNo:"Si possono prendere solo l'anello e l'esagono",
+    taskNoPhoto:"Scatta una foto: il compito si pianifica da ciò che vede la camera.",
+    taskMissing:m => `Prima di avviare: misura ${m} (robot/config.yaml, task).`, taskCmd6:"PC_SERVER deve avere il comando 6 (angoli giunti).",
+    taskReady:n => `${n} passi, pianificati dall'ultima foto`, taskDone:"Compito finito ✓", taskWait:"Aspetto te: premi Passo successivo",
+    stepOf:(i, n) => `Passo ${i} di ${n}`,
     cls:{base:"Base", ring:"Anello", hex:"Esagono", base_ring:"Base + anello", assembled:"Assemblato"},
     scene:{separate:"3 pezzi separati · prossimo: anello", base_ring:"Base + anello · prossimo: esagono", assembled:"Assemblato · finito", unclear:"Scena poco chiara · controlla il tavolo"},
     connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", guiDown:"Server GUI fermo",
@@ -353,7 +407,7 @@ const COPY = {
     actIdle:"Pronto", actIdleSub:"Aspetta un comando.",
     actWait:"In attesa di PC_SERVER", actWaitSub:"Avvialo sul tablet e riprova.",
     actOff:"Robot non raggiungibile", actOffSub:"Controlla il cavo sulla porta CD38A.",
-    busy:{ "snap":["Scatto la foto", "Il Mac trova il pezzo."], "pick":["Sto prendendo il pezzo", "Apre, si avvicina, scende, chiude, sale."],
+    busy:{ "task":["Compito in corso", "Segui i passi nella scheda Assemblaggio."], "snap":["Scatto la foto", "Il Mac trova il pezzo."], "pick":["Sto prendendo il pezzo", "Apre, si avvicina, scende, chiude, sale."],
            "go to snap":["Vado in posizione foto", "Movimento giunti al 20%."], "image":["Carico la foto", ""],
            "open":["Apro la pinza", ""], "close":["Chiudo la pinza", ""] },
     confirmLive:"Modalità reale: i comandi muovono il robot.\n\n• PC_SERVER è avviato sul tablet\n• l'area è libera\n• hai una mano su Pausa o sull'arresto di emergenza\n\nPassare a reale?",
@@ -425,9 +479,45 @@ function setMode(isDry) {
   if (changed) placeThumb();
 }
 
+const pickable = d => d && !d.manual && (d.cls === "ring" || d.cls === "hex") && d.in_box && !d.ignored;
+function renderParts() {
+  const dets = last ? last.dets : [];
+  $("plist").dataset.empty = t("partsEmpty");
+  $("plist").innerHTML = dets.map((d, i) => {
+    const name = d.ignored ? t("ignored") : (d.cls ? (t("cls")[d.cls] || d.cls) : `${i + 1}`);
+    const ang = d.angle != null && !d.ignored ? ` · ${fmt(d.angle, 0)}°` : "";
+    const cl = ["prow", chosen === d ? "sel" : "", d.ignored ? "ign" : "", !d.in_box ? "out" : ""].join(" ");
+    return `<button class="${cl}" data-n="${i}" ${d.ignored ? "disabled" : ""}><span class="dot"></span><b>${name}${ang}</b><small>${fmt(d.x, 0)}, ${fmt(d.y, 0)}</small></button>`;
+  }).join("");
+  $("plist").querySelectorAll(".prow:not(.ign)").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.n]; draw(); render(); });
+  const nm = chosen && chosen.cls ? (t("cls")[chosen.cls] || chosen.cls).toLowerCase() : null;
+  $("pickLabel").textContent = nm ? t("pickSel")(nm) : t("pickNone");
+  if (chosen && !pickable(chosen)) $("pickSub").textContent = chosen.in_box ? (chosen.manual ? t("pickChoose") : t("pickNo")) : t("pOut");
+}
+
+function renderTask(s) {
+  const tk = s.task, steps = tk ? tk.steps || [] : [];
+  const it = lang === "it";
+  $("tsteps").innerHTML = steps.map((st, i) => `<li class="${st.state}${tk.i === i && st.state === "todo" ? " next" : ""}">${it ? st.it : st.en}</li>`).join("");
+  let msg = "", cls = "";
+  if (!tk) msg = t("taskNoPhoto");
+  else if (tk.error) { msg = tk.error; cls = "stop"; }
+  else if (!steps.length) msg = tk.message || t("taskNoPhoto");
+  else if (busy === "task" && tk.waiting) { msg = t("taskWait"); cls = "warn"; }
+  else if (tk.i >= steps.length && steps.every(x => x.state === "done")) msg = t("taskDone");
+  else if (!s.dry_run && s.task_missing && s.task_missing.length) { msg = t("taskMissing")(s.task_missing.join(", ")); cls = "warn"; }
+  else msg = t("taskReady")(steps.length);
+  $("tmsg").textContent = msg; $("tmsg").className = cls;
+  $("b_task").disabled = !!busy || !steps.length;
+  $("taskSub").textContent = tk && tk.scene ? (t("scene")[tk.scene] || tk.scene) : "";
+  const waiting = busy === "task" && tk && tk.waiting;
+  $("b_next").classList.toggle("on", !!waiting);
+  if (waiting) $("nextSub").textContent = `${t("stepOf")(tk.i + 1, steps.length)}: ${it ? steps[tk.i].it : steps[tk.i].en}`;
+}
+
 function nextStep() {   // the recommended next action is the one ink-filled button
-  ["b_snap", "b_pick"].forEach(id => $(id).classList.remove("primary"));
-  if (chosen && chosen.in_box && !(last && last.preview)) $("b_pick").classList.add("primary");
+  ["b_snap", "b_pick", "b_task"].forEach(id => $(id).classList.remove("primary"));
+  if (S && S.task && S.task.steps && S.task.steps.length && !busy) $("b_task").classList.add("primary");
   else $("b_snap").classList.add("primary");
 }
 
@@ -442,7 +532,8 @@ function render() {
   setMode(s.dry_run);
   busy = s.busy;
   ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
-  $("b_pick").disabled = !!busy || !chosen || !chosen.in_box;
+  $("b_pick").disabled = !!busy || !pickable(chosen);
+  renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
   const p = s.pose;
   $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${fmt(p[k])}</b></div>`).join("") : "";
@@ -456,7 +547,7 @@ function render() {
   $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
   const alarmText = (s.alarms || []).join(" ");
   const lastLog = (s.log || []).slice(-1).join(" ");
-  if (/SYST-320|Contact|collision|SRVO|INTP|escape/i.test(alarmText) || /ERROR|timed out|No answer/i.test(lastLog)) recovering = true;
+  if (/SYST-320|Contact|collision|SRVO|INTP|escape/i.test(alarmText) || (!s.dry_run && /ERROR|timed out|No answer/i.test(lastLog))) recovering = true;
   const stuck = s.connected && !busy && s.cmd_reg !== 0;   // a command was left half done (e.g. after a collision)
   $("recover").classList.toggle("on", recovering || stuck);
   const lg = $("log"), atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 5;
@@ -614,10 +705,8 @@ function showTarget() {
     $("pickSub").textContent = chosen.in_box ? t("pAt")(fmt(chosen.x, 0), fmt(chosen.y, 0)) : t("pOut");
   }
   $("tags").innerHTML = tags.join("");
-  const dets = last ? last.dets : [];
-  $("others").innerHTML = dets.length > 1 ? dets.map((dd, i) =>
-    `<button data-n="${i}" class="${chosen === dd ? "sel" : ""}">${i + 1} · ${fmt(dd.x, 0)}, ${fmt(dd.y, 0)}</button>`).join("") : "";
-  $("others").querySelectorAll("button").forEach(b => b.onclick = () => { chosen = last.dets[+b.dataset.n]; draw(); render(); });
+  $("others").innerHTML = "";
+  renderParts();
   nextStep();
 }
 window.addEventListener("resize", () => { if (last) draw(); });
@@ -644,9 +733,15 @@ $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 
 $("b_pick").onclick = () => {
-  if (!chosen) return;
-  post("/api/pick", {x:chosen.x, y:chosen.y, back:$("back").checked}).then(r => { if (r.ok) $("b_pick").classList.add("done"); refreshStatus(); });
+  if (!pickable(chosen)) return;
+  post("/api/pick", {i:last.dets.indexOf(chosen), back:$("back").checked}).then(refreshStatus);
 };
+$("b_task").onclick = () => {
+  const step = $("stepmode").checked;
+  if (!dry && !step && !confirm(t("confirmTask"))) return;
+  post("/api/task/run", {step_mode:step}).then(refreshStatus);
+};
+$("b_next").onclick = () => post("/api/task/next").then(refreshStatus);
 
 /* Reset: after a collision or an error */
 let recovering = false;
