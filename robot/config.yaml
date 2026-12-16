@@ -23,16 +23,16 @@ work_z: [-160, 820]   # 2026-12-16: pad middle >= 7 mm above the table (table_z 
 cmd_timeout_s: 60
 
 # --- joint-angle moves (PC_SERVER command 6, see robot/PC_SERVER_cmd6.md) ---
-joint_cmd: false          # set true once command 6 is in PC_SERVER
+joint_cmd: true           # PC_SERVER has command 6 (added and checked 2026-12-16)
 snap_joints: [-94.67, -4.49, 24.16, 178.50, 25.25, 89.48]   # photo pose, read 2026-12-16
-work_joints: null         # gripper vertical above the table centre: filled in on the robot
+work_joints: [-73.78, 9.51, -8.8, 0.0, -81.2, -0.0]   # vertical, above the table centre (X 30, Y -640, Z 100), J4 ~0: recorded 2026-12-16
 vertical_wp: [180.0, 0.0] # W, P of a vertical gripper
 
 # --- assembly task (policy/task.py). null = still to measure: the task refuses to run ---
 task:
   table_z: -166.9         # middle of the pads level with the table (5 touches 2026-12-16)
   jaw_r0: null            # gripper R at which the jaws close along robot +X
-  r_home: 4.6             # R of the vertical work pose (keeps J6 near the middle)
+  r_home: -73.8             # R of the vertical work pose (keeps J6 near the middle)
   parts:
     ring: {height: null, grip: null}   # grip = height of the pad middle above the part bottom
     hex:  {height: null, grip: null}
