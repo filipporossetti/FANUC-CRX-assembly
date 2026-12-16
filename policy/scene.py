@@ -33,6 +33,29 @@ def probs(det):
     return {k: (conf if k == c else rest) for k in CLASSES}
 
 
+# From the camera, a base and a base with the ring on it look alike (YOLO mixes them up).
+# Let each count, discounted, as evidence for the other; the rest of the scene decides.
+LOOKALIKE = {"base": "base_ring", "base_ring": "base"}
+LOOKALIKE_W = 0.3
+
+
+def _part_p(pr, part):
+    p = pr.get(part, 1e-3)
+    if part in LOOKALIKE:
+        p = max(p, LOOKALIKE_W * pr.get(LOOKALIKE[part], 0))
+    return max(1e-3, p)
+
+
+def _drop_cost(d, base_cost):
+    """Cost of calling a detection a distractor. A ring or hexagon seen with confidence is a real part:
+    explaining it away (e.g. to keep a base read as 'base+ring') costs three times more."""
+    conf = d.get("conf", 0.6)
+    c = max(base_cost, -math.log(max(1e-3, 1 - conf)))
+    if d.get("cls") in ("ring", "hex") and conf >= 0.7:
+        c *= 3
+    return c
+
+
 def interpret(dets, expected=None, min_fit=0.35, distractor_cost=1.2):
     """dets: list of {"cls", "conf", ...}. Returns dict with scene, assignment, fit, message."""
     results = []
@@ -41,11 +64,10 @@ def interpret(dets, expected=None, min_fit=0.35, distractor_cost=1.2):
             continue
         best = None
         for idx in permutations(range(len(dets)), len(parts)):
-            logp = sum(math.log(probs(dets[i])[p]) for i, p in zip(idx, parts))
+            logp = sum(math.log(_part_p(probs(dets[i]), p)) for i, p in zip(idx, parts))
             # unassigned detections count as distractors; a confident part detection is an unlikely
             # distractor (a ring seen at 0.86 must not be dropped to explain the scene as base_ring)
-            score = logp - sum(max(distractor_cost, -math.log(max(1e-3, 1 - dets[j].get("conf", 0.6))))
-                               for j in range(len(dets)) if j not in idx)
+            score = logp - sum(_drop_cost(dets[j], distractor_cost) for j in range(len(dets)) if j not in idx)
             if best is None or score > best[0]:
                 best = (score, idx, logp)
         if best:
