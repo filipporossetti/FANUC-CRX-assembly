@@ -62,6 +62,10 @@ class App:
             out["pose"] = {k: float(re.search(rf"{k}:\s*(-?[\d.]+)", blk).group(1)) for k in "XYZWPR"}
             m = re.search(r"Tool #:\s*(\d+)", txt)
             out["tool"] = int(m.group(1)) if m else None
+            sp, p = self.cmd.cfg["snap_pose"], out["pose"]
+            dpos = max(abs(p[k] - v) for k, v in zip("XYZ", sp[:3]))
+            dang = max(abs((p[k] - v + 180) % 360 - 180) for k, v in zip("WPR", sp[3:]))
+            out["at_snap"] = dpos < 2.0 and dang < 1.0
             out["cmd_reg"] = self.cmd.state()
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
             al = al.split("ERRACT.LS")[-1].splitlines()[1:]

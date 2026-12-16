@@ -51,6 +51,7 @@
   .status { display:inline-flex; align-items:center; gap:var(--sp-2); font-weight:700; padding:0 var(--sp-3); height:36px;
             border-radius:var(--r-chip); transition:background var(--t-quick) linear, color var(--t-quick) linear; }
   .status i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .status.warn { color:var(--warn); background:var(--warn-soft); }
   .status.ok { color:var(--ok); background:var(--ok-soft); } .status.stop { color:var(--stop); background:var(--stop-soft); }
   .spacer { flex:1; }
 
@@ -207,6 +208,7 @@
 <header>
   <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="robot-name" data-i="app"></span></div>
   <span class="status" id="status"><i></i><span id="conn"></span></span>
+  <span class="status" id="atsnap"><i></i><span id="atsnapT"></span></span>
   <span class="spacer"></span>
   <button class="barbtn" id="b_last" data-i="loadLast"></button>
   <button class="barbtn" id="b_log" aria-expanded="false" data-i="logBtn"></button>
@@ -295,7 +297,7 @@ const COPY = {
   en: {
     app:"Cobot pick", dry:"Dry run", live:"Live", contrast:"Contrast",
     banner:"Live. Commands move the robot. Keep a hand on Pause or the E-stop.",
-    connOk:"Connected", connBad:"Not reachable", guiDown:"GUI server stopped",
+    connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", guiDown:"GUI server stopped",
     empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
     previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
     legend:"Found · Outside the work area · Pick point",
@@ -324,7 +326,7 @@ const COPY = {
   it: {
     app:"Presa cobot", dry:"Prova", live:"Reale", contrast:"Contrasto",
     banner:"Reale. I comandi muovono il robot. Tieni una mano su Pausa o sull'arresto di emergenza.",
-    connOk:"Connesso", connBad:"Non raggiungibile", guiDown:"Server GUI fermo",
+    connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", guiDown:"Server GUI fermo",
     empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
     previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
     legend:"Trovato · Fuori dall'area di lavoro · Punto di presa",
@@ -428,6 +430,9 @@ function render() {
   const s = S;
   $("status").className = "status " + (s.connected ? "ok" : "stop");
   $("conn").textContent = s.connected ? t("connOk") : t("connBad");
+  $("atsnap").style.display = s.connected ? "" : "none";
+  $("atsnap").className = "status " + (s.at_snap ? "ok" : "warn");
+  $("atsnapT").textContent = s.at_snap ? t("atSnap") : t("notSnap");
   setMode(s.dry_run);
   busy = s.busy;
   ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
