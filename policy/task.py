@@ -237,7 +237,8 @@ class Runner:
         if sid in ("lower_ring", "lower_hex"):
             name = sid.split("_")[1]
             tg, r, z = self._place_target(name)
-            clear = t.get("place_clearance", 3) if name == "ring" else 1   # the hexagon must rest on the thread
+            # the hexagon stops a few mm above its estimated rest; the screw step lets it drop onto the thread
+            clear = t.get("place_clearance", 3) if name == "ring" else t.get("screw", {}).get("drop_mm", 3)
             self.log(f"{sid}: down to Z={z + clear:.1f}" + (", release, up" if name == "ring" else ", keep holding"))
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + clear, r))
             if name == "ring":
@@ -295,6 +296,9 @@ class Runner:
             catch = int(s.get("catch_steps", 0))
             per *= s.get("follow", 1.0)        # go down a bit slower than the thread: never push on it
             self.log(f"screw: {n} turns of {step} deg in all: {catch} at the same height to catch the thread, then down {per:.2f} mm each")
+            # let go so the hexagon drops onto the thread by itself and finds its real height, then grip again
+            c.send(OPEN)
+            c.send(CLOSE)
             c.screw(step, n, per, catch)
             self.held = None
         elif sid.startswith("photo_check_"):
