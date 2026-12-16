@@ -36,11 +36,11 @@ task:
   r_home: -73.8             # R of the vertical work pose (keeps J6 near the middle)
   parts:
     ring: {height: 20, grip: 10}       # grip = height of the pad middle above the part bottom (mm)
-    hex:  {height: 30, grip: 18}       # a bit above the middle: pads stay clear of the ring below
+    hex:  {height: 30, grip: 28}       # near the top: the pads must stay above the ring while it screws down
   seat:                   # bottom of the placed part above the table, once seated
     ring: 10              # base+ring stack is 30 mm, ring 20 mm -> ring bottom 10 mm above the table
     hex: 20               # hexagon resting on the ring thread: top at 50 mm, bottom at 20 (user 2026-12-16); screwed in: top at 40
   angle_offset: {ring: 0, hex: 0}
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position
-  screw: {step_deg: 60, total_down: 10, pitch: null}   # goes down 10 mm in all (50 -> 40 mm stack); pitch = mm per turn, to measure
+  screw: {step_deg: 60, total_down: 10, pitch: 6.7, ring_top: 30, tip_clear: 1}   # ~1.5 turns for 10 mm (user); stops early if the pad tips would reach the ring top
