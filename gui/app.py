@@ -73,6 +73,13 @@ class App:
             dpos = max(abs(p[k] - v) for k, v in zip("XYZ", sp[:3]))
             dang = max(abs((p[k] - v + 180) % 360 - 180) for k, v in zip("WPR", sp[3:]))
             out["at_snap"] = dpos < 2.0 and dang < 1.0
+            sj = self.cmd.cfg.get("snap_joints")
+            if sj and out["at_snap"]:
+                # same place but wrist wound differently = the photo would spin the wrist first
+                js = [float(x) for x in re.findall(r"Joint\s+\d:\s*(-?[\d.]+)", txt)[:6]]
+                if len(js) == 6 and max(abs(js[k] - sj[k]) for k in (3, 4, 5)) > 10:
+                    out["at_snap"] = False
+                    out["wrist_flipped"] = True
             out["cmd_reg"] = self.cmd.state()
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
             al = al.split("ERRACT.LS")[-1].splitlines()[1:]

@@ -83,7 +83,7 @@ class Commander:
 
     def wait_done(self, poll=0.3):
         t0 = time.time()
-        while time.time() - t0 < self.cfg.get("cmd_timeout_s", 60):
+        while time.time() - t0 < self.cfg.get("cmd_timeout_s", 150):
             time.sleep(poll)
             if self.cancel.is_set():
                 raise RuntimeError("Sequence cancelled while waiting for the robot.")
