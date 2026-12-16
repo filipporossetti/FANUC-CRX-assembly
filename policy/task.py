@@ -292,8 +292,10 @@ class Runner:
                     per = 0.0
             else:
                 per, n = 0.0, s.get("steps", 3)                     # pitch unknown: turn in place
-            self.log(f"screw: {n} x {step} deg, {per:.2f} mm down each")
-            c.screw(step, n, per)
+            catch = int(s.get("catch_steps", 0))
+            per *= s.get("follow", 1.0)        # go down a bit slower than the thread: never push on it
+            self.log(f"screw: {n} turns of {step} deg in all: {catch} at the same height to catch the thread, then down {per:.2f} mm each")
+            c.screw(step, n, per, catch)
             self.held = None
         elif sid.startswith("photo_check_"):
             want = sid.replace("photo_check_", "")

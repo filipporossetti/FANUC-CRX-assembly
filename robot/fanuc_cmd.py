@@ -238,12 +238,13 @@ class Commander:
             self.send(OPEN)
             self.send(LINEAR, above)
 
-    def screw(self, step_deg, steps, down_mm):
-        """Turn the held hexagon: turn, open, turn back, close; repeat. J6 never goes far from where it started."""
+    def screw(self, step_deg, steps, down_mm, catch_steps=0):
+        """Turn the held hexagon: turn, open, turn back, close; repeat. J6 never goes far from where it started.
+        The first `catch_steps` turns stay at the same height (the thread has to catch before it pulls down)."""
         pose, _ = self.current() if not self.dry_run else ([0, 0, 0, 180, 0, 0], None)
         x, y, z, w, p, r = pose
         for i in range(steps):
-            zt = z - down_mm * (i + 1)
+            zt = z - down_mm * max(0, i + 1 - catch_steps)
             self.send(LINEAR, [x, y, zt, w, p, ((r + step_deg + 180) % 360) - 180])
             self.send(OPEN)
             self.send(LINEAR, [x, y, zt, w, p, r])
