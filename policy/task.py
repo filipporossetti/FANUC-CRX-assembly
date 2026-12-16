@@ -178,6 +178,11 @@ class Runner:
         else:
             r = r_grip
         key = "base" if name == "ring" else "base_ring"
+        if key == "base_ring" and "base_ring" not in self.off and "base" in self.off:
+            # the ring was put where the operator corrected the base to: the hexagon goes on that same axis
+            bx, by = self.off["base"][:2]
+            self.off["base_ring"] = [bx, by, 0.0, 0.0]
+            self.log(f"hexagon target: using the base correction dx={bx:+.1f} dy={by:+.1f}")
         target = dict(target)
         target["x"], target["y"], r = self._apply(key, target["x"], target["y"], r)
         self.focus = key
