@@ -120,19 +120,20 @@ class Runner:
         self.focus = None      # target the gripper is currently aligned on (for nudges)
 
     def _apply(self, key, x, y, r):
-        dx, dy, dr = self.off.get(key, (0.0, 0.0, 0.0))
+        dx, dy, dr = self.off.get(key, (0.0, 0.0, 0.0, 0.0))[:3]
         return x + dx, y + dy, _norm(r + dr)
 
-    def nudge(self, dx, dy, dr):
+    def nudge(self, dx, dy, dr, dz=0.0):
         """Operator correction while hovering: move now and remember it for the rest of this target."""
         if not self.focus:
             raise RuntimeError("nothing to align on right now")
-        o = self.off.setdefault(self.focus, [0.0, 0.0, 0.0])
-        o[0] += dx; o[1] += dy; o[2] += dr
+        o = self.off.setdefault(self.focus, [0.0, 0.0, 0.0, 0.0])
+        o[0] += dx; o[1] += dy; o[2] += dr; o[3] += dz
         p, _ = self.cmd.current()
-        q = list(p); q[0] += dx; q[1] += dy; q[5] = _norm(q[5] + dr)
+        q = list(p); q[0] += dx; q[1] += dy; q[2] += dz; q[5] = _norm(q[5] + dr)
+        self.cmd.check_pose(q)
         self.cmd.send(LINEAR, q)
-        self.log(f"nudge {self.focus}: total offset dx={o[0]:+.1f} dy={o[1]:+.1f} dR={o[2]:+.1f}")
+        self.log(f"nudge {self.focus}: total offset dx={o[0]:+.1f} dy={o[1]:+.1f} dz={o[3]:+.1f} dR={o[2]:+.1f}")
 
     def load_scene(self, last):
         sc = last["scene"]

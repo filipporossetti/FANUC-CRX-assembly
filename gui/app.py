@@ -328,9 +328,9 @@ class App:
             # only while the task is paused between steps (the robot is not moving)
             if not (self.task and self.task.get("waiting") and getattr(self, "runner", None)):
                 return {"ok": False, "error": "Nudge only while the task waits for Next step."}
-            dx, dy, dr = (max(-5.0, min(5.0, float(body.get(k, 0)))) for k in ("dx", "dy", "dr"))
+            dx, dy, dr, dz = (max(-5.0, min(5.0, float(body.get(k, 0)))) for k in ("dx", "dy", "dr", "dz"))
             try:
-                self.runner.nudge(dx, dy, dr)
+                self.runner.nudge(dx, dy, dr, dz)
             except Exception as e:
                 return {"ok": False, "error": str(e)}
             return {"ok": True, "off": self.runner.off}

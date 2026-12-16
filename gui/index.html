@@ -284,6 +284,9 @@
           <button class="btn" data-n="-1,0,0">X −1</button>
           <button class="btn" data-n="0,-1,0">Y −1 (away)</button>
           <button class="btn" data-n="1,0,0">X +1</button>
+          <button class="btn" data-n="0,0,0,1">Z +1 (up)</button>
+          <span></span>
+          <button class="btn" data-n="0,0,0,-1">Z −1 (down)</button>
         </div>
         <div class="hint" id="nudgeOff"></div>
       </div>
@@ -529,7 +532,7 @@ function renderTask(s) {
   const waiting = busy === "task" && tk && tk.waiting;
   $("b_next").classList.toggle("on", !!waiting);
   const cur = tk && steps[tk.i - 1];
-  $("nudge").classList.toggle("on", !!waiting && !!cur && cur.id.startsWith("hover_") && cur.state === "done");
+  $("nudge").classList.toggle("on", !!waiting && !!cur && (cur.id.startsWith("hover_") || cur.id === "lower_hex") && cur.state === "done");
   if (waiting) $("nextSub").textContent = `${t("stepOf")(tk.i + 1, steps.length)}: ${it ? steps[tk.i].it : steps[tk.i].en}`;
 }
 
@@ -761,12 +764,12 @@ $("b_task").onclick = () => {
 };
 $("b_next").onclick = () => post("/api/task/next").then(refreshStatus);
 document.querySelectorAll("#nudge [data-n]").forEach(b => b.onclick = () => {
-  const [dx, dy, dr] = b.dataset.n.split(",").map(Number);
+  const [dx, dy, dr, dz = 0] = b.dataset.n.split(",").map(Number);
   b.disabled = true;
-  post("/api/task/nudge", {dx, dy, dr}).then(r => {
+  post("/api/task/nudge", {dx, dy, dr, dz}).then(r => {
     b.disabled = false;
     if (r && r.ok) {
-      const o = Object.entries(r.off).map(([k, v]) => `${k}: X ${v[0].toFixed(0)} · Y ${v[1].toFixed(0)} · R ${v[2].toFixed(0)}°`).join("  ");
+      const o = Object.entries(r.off).map(([k, v]) => `${k}: X ${v[0].toFixed(0)} · Y ${v[1].toFixed(0)} · Z ${(v[3] || 0).toFixed(0)} · R ${v[2].toFixed(0)}°`).join("  ");
       $("nudgeOff").textContent = "Correction " + o;
     } else if (r) { $("nudgeOff").textContent = r.error || "Nudge refused"; }
   });
