@@ -40,6 +40,15 @@ sys.path.insert(0, str(ROOT / "policy"))
 import task as tasklib  # noqa: E402
 
 
+def _plain(o):
+    """numpy numbers and booleans (from the calibration maths) -> plain Python for JSON."""
+    if isinstance(o, np.generic):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(f"{type(o).__name__} is not JSON serializable")
+
+
 class ExtCam:
     """The fixed USB camera: one thread owns it, keeps the latest frame, reopens it if it drops."""
 
@@ -491,7 +500,7 @@ def serve(app, port):
 
         def _send(self, code, data, ctype="application/json"):
             if not isinstance(data, bytes):
-                data = json.dumps(data).encode()
+                data = json.dumps(data, default=_plain).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
