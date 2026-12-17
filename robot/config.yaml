@@ -19,6 +19,9 @@ approach_mm: 60                     # stop this far above the part before going 
 # Every move target must be inside this box (World, mm), or it is refused.
 work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
 work_y: [-860, -400]
+pad_offset:          # jaws' centre vs the tool point, fitted 2026-12-17 on 7 runs (rms 1 mm): ~10 mm Y error when R turns ~100 deg
+  xy: [4.86, 4.47]
+  r_cal: -93.0
 work_z: [-160, 900]   # tool point = pad tips: never closer than 7 mm to the table (table_z -166.9)
 cmd_timeout_s: 60
 

@@ -252,6 +252,18 @@ class Commander:
 
     def _vertical(self, x, y, z, r):
         w, p = self.cfg.get("vertical_wp", [180.0, 0.0])
+        po = self.cfg.get("pad_offset")
+        if po:
+            # the jaws' centre is not exactly on the tool point: it turns with R. The camera calibration was
+            # made at R = po["r_cal"], so only the change from that R is compensated.
+            import math
+            ox, oy = po["xy"]
+            def rot(a):
+                a = math.radians(a)
+                return ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
+            a1, b1 = rot(r)
+            a0, b0 = rot(po["r_cal"])
+            x, y = x - (a1 - a0), y - (b1 - b0)
         return [x, y, z, w, p, r]
 
     def _work_ready(self):
