@@ -387,7 +387,7 @@ class App:
                     # centre (orient) was tuned on the old camera and is off by 2-6 mm here (once 27 mm);
                     # it is used only for the rotation.
                     u, v = bx + bw / 2, by + bh / 2
-                    if cls in ("ring", "base", "base_ring"):
+                    if False and cls in ("ring", "base", "base_ring"):   # off: the circle caught table holes (ring 5-11 mm off); the box was right once the jaw offset is compensated
                         # round parts with two flats: the YOLO box is loose (up to 40 px larger than the part,
                         # 11 mm off on 2026-12-17); the circle around the dark outline is the part itself
                         cc = orient.outline(gray, d["box"])
