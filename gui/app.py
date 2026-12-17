@@ -744,9 +744,22 @@ def serve(app, port):
                     return self._send(200, {"ok": False, "error": "unknown photo"})
                 labels.save(body["stem"], {"boxes": body.get("boxes", []), "done": bool(body.get("done"))})
                 return self._send(200, {"ok": True})
+            if self.path.split("?")[0] == "/api/label/trash":
+                import labels
+                stem = body.get("stem")
+                if stem not in labels.photos():
+                    return self._send(200, {"ok": False, "error": "unknown photo"})
+                trash = labels.SNAPS / "trash"          # moved, not deleted: put it back from here if needed
+                trash.mkdir(exist_ok=True)
+                (labels.SNAPS / f"{stem}.png").rename(trash / f"{stem}.png")
+                lab = labels.LABELS / f"{stem}.json"
+                if lab.exists():
+                    lab.rename(trash / f"{stem}.json")
+                return self._send(200, {"ok": True})
             if self.path.split("?")[0] == "/api/label/export":
                 import labels
-                return self._send(200, {"ok": True, "n": labels.export(ROOT / "data" / "yolo_parts")})
+                out = {"wrist": "yolo_wrist", "ext": "yolo_ext"}.get(labels.SET, "yolo_parts")
+                return self._send(200, {"ok": True, "n": labels.export(ROOT / "data" / out)})
             try:
                 self._send(200, app.handle(self.path, body))
             except Exception as e:

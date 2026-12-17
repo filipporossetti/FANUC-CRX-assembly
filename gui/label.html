@@ -52,6 +52,7 @@ aside h2 { font-size:13px; color:var(--muted); font-weight:700; margin:0; text-t
   <div class="cls" id="cls"></div>
   <div class="act">
     <button id="del">Delete box <kbd>Del</kbd></button>
+    <button id="trash" style="color:#c0000f">Delete photo</button>
     <button class="primary" id="save">Save and next <kbd style="color:#fff">Enter</kbd></button>
     <button id="export">Build the training set</button>
   </div>
@@ -125,6 +126,16 @@ async function save() {
   if (next >= 0) open(next); else { list(); $("msg").textContent = "Saved. All photos are labelled."; }
 }
 $("del").onclick = del; $("save").onclick = save;
+$("trash").onclick = async () => {
+  const stem = photos[cur].stem;
+  if (!confirm("Delete this photo? It is moved to the trash folder, not lost.")) return;
+  const j = await (await fetch("/api/label/trash", {method: "POST", body: JSON.stringify({stem})})).json();
+  if (!j.ok) { $("msg").textContent = j.error; return; }
+  const at = cur;
+  await list();
+  $("msg").textContent = `Photo ${stem} deleted (in the trash folder). ${photos.length} left.`;
+  if (photos.length) open(Math.min(at, photos.length - 1));
+};
 $("export").onclick = async () => {
   const j = await (await fetch("/api/label/export", {method: "POST", body: "{}"})).json();
   $("msg").textContent = j.ok ? `Training set built from ${j.n} photos.` : j.error;
