@@ -393,6 +393,11 @@ class App:
                 x, y = self._unparallax(x, y, cls, ext)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
                 d.pop("angle", None); d.pop("period", None)
+                if colour is not None:
+                    # wrist camera: rotation from the straight edges (hexagon sides, ring/base flats)
+                    e = orient.edge_angle(gray, d["box"], cls)
+                    if e is not None:
+                        o = (u, v, e[0], e[1], e[2])
                 if o:
                     # image angle -> robot angle through the calibration (local direction)
                     a = np.radians(o[2])
