@@ -65,3 +65,4 @@ extcam:
     near_mm: 45            # a detection this close to where the part should be counts as "seen"
     missing_s: 5           # not seen for this long -> stop
     arm_radius_mm: 55      # the arm hides what is behind it within this distance of the line of sight
+    near_gripper_mm: 110   # a part this close (in X/Y) to a low gripper counts as covered by it

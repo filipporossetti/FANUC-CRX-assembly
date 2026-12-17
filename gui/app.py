@@ -215,6 +215,9 @@ class App:
         sh = np.array([0.0, 0.0, -z0])                            # J2 axis above the table
         pts += [top + (sh - top) * k for k in np.linspace(0, 1, 12)]
         P = np.array([x, y, h])
+        # the gripper on or just above the part covers it (jaws around it): count it as hidden
+        if np.hypot(g[0] - x, g[1] - y) < w.get("near_gripper_mm", 110) and g[2] < 250:
+            return True
         for q in pts:
             if q[2] <= h or q[2] >= C[2]:
                 continue
