@@ -64,7 +64,7 @@ extcam:
   index: 0
   calib: data/calib_wrist.json
   view_joints: [-70.96, 14.42, 51.53, 25.42, -56.41, -112.47]   # home: camera straight down on the table (chosen by the user)
-  cam: [-90.3, -578.1, 1080.6]   # point under the camera (X, Y) and its height above the table (mm), at the view pose
+  cam: [-87.8, -573.5, 1084.1]   # point under the camera (X, Y) and its height above the table (mm), at the view pose
   h: {ring: 10, hex: 15, base: 20, base_ring: 20, assembled: 25}   # height of the point the detector locates (mm); tune on the first picks
 
 # Wrist camera "look from straight above" (two-camera mode): the photo pose's orientation, at Z look.z,
