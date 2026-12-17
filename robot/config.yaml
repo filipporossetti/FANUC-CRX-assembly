@@ -60,4 +60,8 @@ extcam:
   index: 0
   calib: data/extcam/calib_ext.json
   cam: [-831, -582, 581]  # camera centre: robot X, Y, height above the table (mm)
-  h: {ring: 10, hex: 15, base: 12, base_ring: 15, assembled: 20}   # height of the point the detector locates (mm): about mid-height; to tune on the first picks
+  h: {ring: 10, hex: 15, base: 21, base_ring: 25, assembled: 30}   # base was 12: picks 2026-12-17 needed X -14 mm at X 106 -> +9 mm   # height of the point the detector locates (mm): about mid-height; to tune on the first picks
+  watch:                   # stop the task if the camera stops seeing a part it needs (and the arm is not hiding it)
+    near_mm: 45            # a detection this close to where the part should be counts as "seen"
+    missing_s: 5           # not seen for this long -> stop
+    arm_radius_mm: 55      # the arm hides what is behind it within this distance of the line of sight

@@ -116,6 +116,8 @@ class App:
         self.img_seq = 0              # bumped on every new image: the page reloads when it changes
         self.task = None              # {"steps": [...], "i": current, "step_mode", "waiting", "error"}
         self.task_go = threading.Event()
+        self.runner = None
+        self._miss = {}
         if self.ext is not None:     # start watching only once everything above exists
             threading.Thread(target=self._watch, daemon=True).start()
 
@@ -183,15 +185,86 @@ class App:
         return {"ok": True}
 
     def _watch(self):
-        """The fixed camera watches the table all the time: detect the parts about once a second."""
+        """The fixed camera watches the table all the time: detect the parts about once a second.
+        During the task, stop the robot if a part it needs disappears (unless the arm is hiding it)."""
         while True:
             time.sleep(0.8)
             if self.busy in ("snap", "image"):
                 continue
             try:
                 self.grab_ext(save=False)
-            except Exception:
+                self._guard()
+            except Exception as e:
+                self.log(f"(camera watch: {e})")
                 time.sleep(2)
+
+    # which parts each step needs on the table (at the place the task planned for them)
+    NEEDS = {"hover_ring": ("ring", "base"), "grasp_ring": ("ring", "base"), "lower_ring": ("base",),
+             "hover_hex": ("hex", "base"), "grasp_hex": ("hex", "base"), "screw": ("base",)}
+
+    def _hidden_by_arm(self, x, y, h, pose):
+        """Is the line of sight from the camera to (x, y, h) blocked by the arm? The arm is taken as
+        the gripper (from 30 mm above the pad tips) up to the wrist, then the forearm toward the base."""
+        w = self.cmd.cfg["extcam"].get("watch") or {}
+        rad = w.get("arm_radius_mm", 55)
+        z0 = self.cmd.cfg["task"]["table_z"]
+        C = self.ext_c
+        g = np.array([pose["X"], pose["Y"], pose["Z"] - z0])     # pad tips, height above the table
+        pts = [g + [0, 0, dz] for dz in range(30, 400, 25)]
+        top = g + [0, 0, 400]
+        sh = np.array([0.0, 0.0, -z0])                            # J2 axis above the table
+        pts += [top + (sh - top) * k for k in np.linspace(0, 1, 12)]
+        P = np.array([x, y, h])
+        for q in pts:
+            if q[2] <= h or q[2] >= C[2]:
+                continue
+            k = (q[2] - h) / (C[2] - h)                           # where the sight line is at that height
+            s = P[:2] + (C[:2] - P[:2]) * k
+            if np.hypot(*(s - q[:2])) < rad:
+                return True
+        return False
+
+    def _guard(self):
+        if self.busy != "task" or not self.task or not self.runner:
+            self._miss = {}
+            return
+        i = self.task.get("i", -1)
+        steps = self.task.get("steps") or []
+        if not 0 <= i < len(steps):
+            return
+        st = steps[i]
+        sid = st["id"] if st.get("state") != "done" else (steps[i + 1]["id"] if i + 1 < len(steps) else None)
+        need = self.NEEDS.get(sid, ())
+        if not need:
+            return
+        w = self.cmd.cfg["extcam"].get("watch") or {}
+        try:
+            pose, _ = self.cmd.current()
+            pose = dict(zip("XYZWPR", pose))
+        except Exception:
+            return
+        dets = (self.last or {}).get("dets", [])
+        hh = self.cmd.cfg["extcam"].get("h") or {}
+        now = time.time()
+        miss = getattr(self, "_miss", {})
+        for name in need:
+            key = "base_ring" if name == "base" and "base_ring" in self.runner.parts else name
+            p = self.runner.parts.get(key)
+            if not p:
+                continue
+            seen = any(np.hypot(d["x"] - p["x"], d["y"] - p["y"]) < w.get("near_mm", 45) for d in dets if not d.get("ignored"))
+            if seen or self._hidden_by_arm(p["x"], p["y"], hh.get(key, 15), pose):
+                miss.pop(name, None)
+                continue
+            miss.setdefault(name, now)
+            if now - miss[name] > w.get("missing_s", 5):
+                self._miss = {}
+                self.log(f"STOP: the camera no longer sees the {name} where it was (X={p['x']:.0f} Y={p['y']:.0f}), "
+                         "and the arm is not in the way. Task stopped.")
+                self.task["error"] = f"The {name} is gone from the table: task stopped."
+                self.cmd.stop()
+                return
+        self._miss = miss
 
     def grab_ext(self, save=True):
         """Analyse the current frame of the fixed camera (no robot move). save=True keeps the frame

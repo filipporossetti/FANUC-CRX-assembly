@@ -550,7 +550,7 @@ function renderTask(s) {
   const waiting = busy === "task" && tk && tk.waiting;
   $("b_next").classList.toggle("on", !!waiting);
   const cur = tk && steps[tk.i - 1];
-  $("nudge").classList.toggle("on", !!waiting && !!cur && (cur.id.startsWith("hover_") || cur.id === "lower_hex") && cur.state === "done");
+  $("nudge").classList.toggle("on", !!waiting && !!cur && (cur.id.startsWith("hover_") || cur.id.startsWith("grasp_")) && cur.state === "done");
   if (waiting) $("nextSub").textContent = `${t("stepOf")(tk.i + 1, steps.length)}: ${it ? steps[tk.i].it : steps[tk.i].en}`;
 }
 

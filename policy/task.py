@@ -20,24 +20,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "robot"))
 from fanuc_cmd import LINEAR, OPEN, CLOSE  # noqa: E402
 
 SEQUENCE = {
-    "separate": ["above_ring", "hover_ring", "grasp_ring", "above_base", "hover_base", "lower_ring",
-                 "above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
-                 "screw", "photo_check_assembled"],
-    "base_ring": ["above_hex", "hover_hex", "grasp_hex", "above_base_ring", "hover_base_ring", "lower_hex",
-                  "screw", "photo_check_assembled"],
+    # every step ends with the gripper just above where it works next: that is where step-by-step stops
+    "separate": ["hover_ring", "grasp_ring", "lower_ring", "hover_hex", "grasp_hex", "screw", "photo_check_assembled"],
+    "base_ring": ["hover_hex", "grasp_hex", "screw", "photo_check_assembled"],
     "assembled": [],
 }
 LABEL = {
     "above_ring": ("Go above the ring, jaws open and aligned", "Sopra l'anello, pinza aperta e allineata"),
-    "hover_ring": ("Stop just above the ring: check alignment, nudge if needed", "Fermati appena sopra l'anello: controlla, correggi se serve"),
-    "hover_hex": ("Stop just above the hexagon: check alignment, nudge if needed", "Fermati appena sopra l'esagono: controlla, correggi se serve"),
+    "hover_ring": ("Go straight to just above the ring, jaws open", "Vai dritto appena sopra l'anello, pinza aperta"),
+    "hover_hex": ("Go straight to just above the hexagon, jaws open", "Vai dritto appena sopra l'esagono, pinza aperta"),
     "hover_base": ("Hold the ring just above the base: check, nudge if needed", "Tieni l'anello appena sopra la base: controlla, correggi"),
     "hover_base_ring": ("Hold the hexagon just above the ring: check, nudge if needed", "Tieni l'esagono appena sopra l'anello: controlla, correggi"),
-    "grasp_ring": ("Go down and grip the ring", "Scendi e prendi l'anello"),
+    "grasp_ring": ("Grip the ring and carry it just above the base", "Prendi l'anello e portalo appena sopra la base"),
     "above_base": ("Carry the ring above the base, aligned", "Porta l'anello sopra la base, allineato"),
-    "lower_ring": ("Lower the ring onto the base and release", "Appoggia l'anello sulla base e rilascia"),
+    "lower_ring": ("Lower the ring onto the base, release, lift", "Appoggia l'anello sulla base, rilascia, risali"),
     "above_hex": ("Go above the hexagon, jaws open and aligned", "Sopra l'esagono, pinza aperta e allineata"),
-    "grasp_hex": ("Go down and grip the hexagon", "Scendi e prendi l'esagono"),
+    "grasp_hex": ("Grip the hexagon and carry it just above the ring", "Prendi l'esagono e portalo appena sopra l'anello"),
     "above_base_ring": ("Carry the hexagon above the ring", "Porta l'esagono sopra l'anello"),
     "lower_hex": ("Lower the hexagon onto the ring", "Appoggia l'esagono sull'anello"),
     "pick_ring": ("Pick the ring", "Prendi l'anello"),
@@ -45,7 +43,7 @@ LABEL = {
     "photo_check_base_ring": ("Photo: check ring on base", "Foto: controlla anello sulla base"),
     "pick_hex": ("Pick the hexagon", "Prendi l'esagono"),
     "place_hex": ("Put the hexagon on the ring", "Metti l'esagono sull'anello"),
-    "screw": ("Screw the hexagon in", "Avvita l'esagono"),
+    "screw": ("Lower the hexagon onto the ring and screw it in", "Appoggia l'esagono sull'anello e avvitalo"),
     "photo_check_assembled": ("Photo: check assembled", "Foto: controlla assemblato"),
 }
 
@@ -203,12 +201,35 @@ class Runner:
             c.send(LINEAR, c._vertical(d["x"], d["y"], z + up, r))
             return
         if sid in ("hover_ring", "hover_hex"):
+            # straight from where the gripper is to just above the part (pad tips 5 mm above its top)
             name = sid.split("_")[1]
             d, r, z = self._pick_target(name)
-            # pad tips ~5 mm above the part top
-            zh = z0 + t["parts"][name]["height"] + t.get("pad_half", 10) + 5
-            self.log(f"{sid}: down to Z={zh:.1f} (pad tips just above the {name})")
-            c.send(LINEAR, c._vertical(d["x"], d["y"], max(zh, z), r))
+            zh = max(z0 + t["parts"][name]["height"] + t.get("pad_half", 10) + 5, z)
+            self.log(f"{sid}: X={d['x']:.1f} Y={d['y']:.1f} part angle={d.get('angle')} -> R={r:.1f}, Z={zh:.1f}")
+            c.check_pose(c._vertical(d["x"], d["y"], z, r))
+            c._work_ready()
+            c.send(OPEN)
+            p, _ = c.current() if not c.dry_run else ([d["x"], d["y"], zh + 100] + [0, 0, 0], None)
+            if p[2] < zh + 20:          # low (e.g. next to a part): rise first, so the move cannot sweep across it
+                c.send(LINEAR, [p[0], p[1], zh + 40] + list(p[3:]))
+            c.send(LINEAR, c._vertical(d["x"], d["y"], zh, r))
+            return
+        if sid in ("grasp_ring", "grasp_hex"):
+            # down, grip, then straight to just above where the part goes (no stop in between)
+            name = sid.split("_")[1]
+            d, r, z = self._pick_target(name)
+            self.log(f"{sid}: down to Z={z:.1f}, close")
+            c.send(LINEAR, c._vertical(d["x"], d["y"], z, r))
+            c.send(CLOSE)
+            self.held = (name, r)
+            tg, r2, zp = self._place_target(name)
+            # held part's bottom 5 mm above where its top will end up
+            zh = z0 + t["seat"][name] + t["parts"][name]["height"] + 5 + t["parts"][name]["grip"]
+            travel = zh + 15
+            c.check_pose(c._vertical(tg["x"], tg["y"], zp, r2))
+            self.log(f"{sid}: lift and carry to X={tg['x']:.1f} Y={tg['y']:.1f} R={r2:.1f}, Z={zh:.1f}")
+            c.send(LINEAR, c._vertical(d["x"], d["y"], travel, r))
+            c.send(LINEAR, c._vertical(tg["x"], tg["y"], zh, r2))
             return
         if sid in ("hover_base", "hover_base_ring"):
             name = "ring" if sid == "hover_base" else "hex"
@@ -217,15 +238,6 @@ class Runner:
             zh = z0 + t["seat"][name] + t["parts"][name]["height"] + 5 + t["parts"][name]["grip"]
             self.log(f"{sid}: down to Z={zh:.1f} (held {name} just above its seat)")
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], zh, r))
-            return
-        if sid in ("grasp_ring", "grasp_hex"):
-            name = sid.split("_")[1]
-            d, r, z = self._pick_target(name)
-            self.log(f"{sid}: down to Z={z:.1f}, close, up")
-            c.send(LINEAR, c._vertical(d["x"], d["y"], z, r))
-            c.send(CLOSE)
-            c.send(LINEAR, c._vertical(d["x"], d["y"], z + up, r))
-            self.held = (name, r)
             return
         if sid in ("above_base", "above_base_ring"):
             name = "ring" if sid == "above_base" else "hex"
@@ -276,6 +288,11 @@ class Runner:
                 self.held = None
         elif sid == "screw":
             s = t.get("screw") or {}
+            # lower the held hexagon to a few mm above its estimated rest on the thread
+            tg, r, z = self._place_target("hex")
+            clear = s.get("drop_mm", 3)
+            self.log(f"screw: lower the hexagon to Z={z + clear:.1f}")
+            c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + clear, r))
             step = s.get("step_deg", 60)
             if s.get("pitch"):
                 import math
