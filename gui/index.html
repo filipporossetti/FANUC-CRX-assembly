@@ -377,7 +377,7 @@ const COPY = {
     stepOf:(i, n) => `Step ${i} of ${n}`,
     cls:{base:"Base", ring:"Ring", hex:"Hexagon", base_ring:"Base + ring", assembled:"Assembled"},
     scene:{separate:"3 parts apart · next: ring", base_ring:"Base + ring · next: hexagon", assembled:"Assembled · done", unclear:"Unclear scene · check the table"},
-    connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", atHome:"At home", notHome:"Not at home", guiDown:"GUI server stopped",
+    connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", atHome:"At home", notHome:"Not at home", notView:"Camera moving: go home to see the parts", guiDown:"GUI server stopped",
     empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
     previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
     legend:"Found · Outside the work area · Pick point",
@@ -388,8 +388,8 @@ const COPY = {
     stopped:"Stopped. To continue, restart PC_SERVER on the tablet, then press Reset.",
     stopFail:"The robot did not confirm the stop. Use the E-stop.", detector:"Detector",
     steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
-    s2ext:"Finds the parts now and keeps the frame. The robot does not move", s2extL:"Take a photo",
-    s1ext:"Go home", s1extSub:"Centre of the table, gripper vertical, about 27 cm up", jointH:"Joint (°)", worldH:"World (mm, °)",
+    s2ext:"Goes home if needed, finds the parts and keeps the frame", s2extL:"Take a photo",
+    s1ext:"Go home", s1extSub:"Camera straight down on the whole table", jointH:"Joint (°)", worldH:"World (mm, °)",
     liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
@@ -420,7 +420,7 @@ const COPY = {
     stepOf:(i, n) => `Passo ${i} di ${n}`,
     cls:{base:"Base", ring:"Anello", hex:"Esagono", base_ring:"Base + anello", assembled:"Assemblato"},
     scene:{separate:"3 pezzi separati · prossimo: anello", base_ring:"Base + anello · prossimo: esagono", assembled:"Assemblato · finito", unclear:"Scena poco chiara · controlla il tavolo"},
-    connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", atHome:"In home", notHome:"Non in home", guiDown:"Server GUI fermo",
+    connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", atHome:"In home", notHome:"Non in home", notView:"Camera in movimento: vai in home per vedere i pezzi", guiDown:"Server GUI fermo",
     empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
     previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
     legend:"Trovato · Fuori dall'area di lavoro · Punto di presa",
@@ -431,8 +431,8 @@ const COPY = {
     stopped:"Fermato. Per continuare riavvia PC_SERVER sul tablet, poi premi Reset.",
     stopFail:"Il robot non ha confermato l'arresto. Usa l'arresto di emergenza.", detector:"Rilevatore",
     steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
-    s2ext:"Trova i pezzi adesso e salva il fotogramma. Il robot non si muove", s2extL:"Scatta una foto",
-    s1ext:"Vai in home", s1extSub:"Centro del tavolo, pinza verticale, circa 27 cm sopra", jointH:"Giunti (°)", worldH:"World (mm, °)",
+    s2ext:"Va in home se serve, trova i pezzi e salva il fotogramma", s2extL:"Scatta una foto",
+    s1ext:"Vai in home", s1extSub:"Camera dritta sopra tutto il tavolo", jointH:"Giunti (°)", worldH:"World (mm, °)",
     liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
@@ -799,7 +799,8 @@ function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
-  const items = last.dets.map((det, i) => {
+  const dets = (S && S.ext && !S.at_view) ? [] : last.dets;      // wrist camera moving: positions not valid
+  const items = dets.map((det, i) => {
     const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by);
     if (det.ignored) return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:"#9aa3ad", text:t("ignored")};
     return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? C.ok : C.stop,
@@ -811,7 +812,7 @@ function draw() {
   const avoid = [{x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
-  $("m_count").textContent = t("parts")(last.dets.length);
+  $("m_count").textContent = (S && S.ext && !S.at_view) ? t("notView") : t("parts")(last.dets.length);
   const sc = last.scene;
   $("m_scene").style.display = sc ? "" : "none";
   if (sc) { $("m_scene").textContent = t("scene")[sc.scene] || sc.scene; $("m_scene").title = sc.message;

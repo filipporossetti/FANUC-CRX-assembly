@@ -128,6 +128,7 @@ class App:
         self.task_go = threading.Event()
         self.runner = None
         self._miss = {}
+        self.at_view = False
         if self.ext is not None:     # start watching only once everything above exists
             threading.Thread(target=self._watch, daemon=True).start()
 
@@ -140,7 +141,7 @@ class App:
     def status(self):
         out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
                "detector": self.det_name, "task": self.task, "ext": self.ext is not None,
-               "ext_ok": bool(self.ext and self.ext.ok),
+               "ext_ok": bool(self.ext and self.ext.ok), "at_view": self.at_view,
                "task_missing": tasklib.missing_config(self.cmd.cfg)}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
@@ -163,7 +164,7 @@ class App:
                 if len(js) == 6 and max(abs(js[k] - sj[k]) for k in (3, 4, 5)) > 10:
                     out["at_snap"] = False
                     out["wrist_flipped"] = True
-            wj = self.cmd.cfg.get("work_joints")
+            wj = (self.cmd.cfg.get("extcam") or {}).get("view_joints") or self.cmd.cfg.get("work_joints")
             out["at_home"] = bool(wj and js and len(js) == 6 and max(abs(js[k] - wj[k]) for k in range(6)) < 1.0)
             out["cmd_reg"] = self.cmd.state()
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
@@ -194,6 +195,18 @@ class App:
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True}
 
+    def _at_view(self):
+        """Wrist camera: the calibration holds only with the robot at the view pose."""
+        ex = self.cmd.cfg.get("extcam") or {}
+        if ex.get("mode") != "wrist":
+            return True
+        try:
+            js = self.cmd.joints()
+        except Exception:
+            return False
+        vj = ex["view_joints"]
+        return max(abs(js[k] - vj[k]) for k in range(6)) < 0.2
+
     def _watch(self):
         """The fixed camera watches the table all the time: detect the parts about once a second.
         (The automatic stop when a part disappeared was removed on 2026-12-17: it stopped the robot by mistake.)"""
@@ -201,6 +214,9 @@ class App:
             time.sleep(0.8)
             if self.busy in ("snap", "image"):
                 continue
+            self.at_view = self._at_view()
+            if not self.at_view:
+                continue              # the camera is moving with the arm: its positions would be wrong
             try:
                 self.grab_ext(save=False)
             except Exception as e:
@@ -277,6 +293,13 @@ class App:
                 self.cmd.stop()
                 return
         self._miss = miss
+
+    def snap_ext(self):
+        """'Take a photo' with the wrist camera: go to the view pose first if the robot is elsewhere."""
+        if not self._at_view():
+            self.cmd.goto_home()
+            time.sleep(0.8)
+        self.grab_ext()
 
     def grab_ext(self, save=True):
         """Analyse the current frame of the fixed camera (no robot move). save=True keeps the frame
@@ -420,7 +443,7 @@ class App:
 
     def snap(self):
         if self.ext is not None:
-            self.grab_ext()           # the fixed camera: no robot move
+            self.snap_ext()
             return
         if not self.status().get("at_snap"):
             self.cmd.goto_snap()      # always photograph from the calibrated position
@@ -485,8 +508,9 @@ class App:
 
     def _snap_for_task(self):
         if self.ext is not None:
-            # check photo from the standard pose
+            # check photo from the view pose
             self.cmd.goto_home()
+            time.sleep(0.8)
             self.grab_ext()
             return self.last
         self.snap()

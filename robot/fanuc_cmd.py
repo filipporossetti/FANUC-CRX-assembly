@@ -149,6 +149,11 @@ class Commander:
             self.log("cleared the pending command (R[31]=0)")
 
     # -- higher level ------------------------------------------------------
+    def joints(self):
+        """Joint angles J1..J6 (deg), read from the controller."""
+        txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
+        return [float(x) for x in re.findall(r"Joint\s+\d:\s*(-?[\d.]+)", txt)[:6]]
+
     def current(self):
         """World pose (X Y Z W P R) and J6 turn number, read from the controller."""
         txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
@@ -231,16 +236,19 @@ class Commander:
         return target
 
     def goto_home(self):
-        """The standard pose. With the fixed external camera: the work pose (centre of the table,
-        gripper vertical, about 27 cm above it), lifting straight up first if the gripper is low.
-        With only the wrist camera: the photo position."""
-        if not self.cfg.get("extcam"):
+        """The standard pose: with the wrist USB camera, the view pose (camera straight down on the whole
+        table); otherwise the work pose or the old photo position. Lifts straight up first if the gripper is low."""
+        ex = self.cfg.get("extcam") or {}
+        if not ex:
             return self.goto_snap()
         if not self.dry_run:
             pose, _ = self.current()
             if pose[2] < 40:
                 self.send(LINEAR, [pose[0], pose[1], 100.0] + pose[3:])
-        self.goto_work()
+        if ex.get("view_joints"):
+            self.move_joints(ex["view_joints"])      # wrist camera: the view pose, camera straight down
+        else:
+            self.goto_work()
 
     def _vertical(self, x, y, z, r):
         w, p = self.cfg.get("vertical_wp", [180.0, 0.0])

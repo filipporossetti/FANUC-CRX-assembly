@@ -19,7 +19,7 @@ approach_mm: 60                     # stop this far above the part before going 
 # Every move target must be inside this box (World, mm), or it is refused.
 work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
 work_y: [-860, -400]
-work_z: [-160, 820]   # tool point = pad tips: never closer than 7 mm to the table (table_z -166.9)
+work_z: [-160, 900]   # tool point = pad tips: never closer than 7 mm to the table (table_z -166.9)
 cmd_timeout_s: 60
 
 # --- joint-angle moves (PC_SERVER command 6, see robot/PC_SERVER_cmd6.md) ---
@@ -57,10 +57,15 @@ parallax:
 # The parts are seen at an angle: a point h mm above the table is seen shifted away from the camera by
 # (P - C_xy) * h / (C_h - h). Pull it back with the part's height.
 extcam:
+  # USB camera on the wrist (since 2026-12-18; the iRVision camera was removed). It sees the whole table
+  # from the view pose (home). Calibrated on the table holes: data/calib_wrist.json (142 holes, 0.3 mm),
+  # camera height/foot from a 100 mm vertical move (data/extcam/wrist_campose.json).
+  mode: wrist
   index: 0
-  calib: data/extcam/calib_ext.json
-  cam: [-831, -582, 581]  # camera centre: robot X, Y, height above the table (mm)
-  h: {ring: 10, hex: 15, base: 21, base_ring: 25, assembled: 30}   # base was 12: picks 2026-12-17 needed X -14 mm at X 106 -> +9 mm   # height of the point the detector locates (mm): about mid-height; to tune on the first picks
+  calib: data/calib_wrist.json
+  view_joints: [-70.96, 14.42, 51.53, 25.42, -56.41, -112.47]   # home: camera straight down on the table (chosen by the user)
+  cam: [-90.3, -578.1, 1080.6]   # point under the camera (X, Y) and its height above the table (mm), at the view pose
+  h: {ring: 10, hex: 15, base: 20, base_ring: 20, assembled: 25}   # height of the point the detector locates (mm); tune on the first picks
 
 # Wrist camera "look from straight above" (two-camera mode): the photo pose's orientation, at Z look.z,
 # shifted by `offset` so the target is in the middle of the image. Calibrated with the table holes
@@ -72,4 +77,4 @@ look:
   box_y: [-1150, -250]
   calib: data/calib_look.json
   model: data/models/parts3.pt   # YOLO trained on the wrist camera's pictures
-  use: [ring, base, hex]   # parts the task looks at with the wrist camera before working on them
+  use: []                  # old iRVision 'look from above' (camera removed 2026-12-18): off
