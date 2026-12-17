@@ -680,6 +680,12 @@ def serve(app, port):
             self.path, _, self.raw_q = self.path.partition("?")
             if self.path in ("/", "/index.html"):
                 return self._send(200, (GUI / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path.startswith("/static/"):
+                f = (GUI / "static" / self.path[len("/static/"):]).resolve()
+                if not str(f).startswith(str((GUI / "static").resolve())) or not f.is_file():
+                    return self._send(404, {"error": "not found"})
+                ctype = {".js": "text/javascript", ".stl": "application/octet-stream"}.get(f.suffix, "application/octet-stream")
+                return self._send(200, f.read_bytes(), ctype)
             if self.path.startswith("/api/frame.jpg"):
                 j = app.ext.jpeg() if app.ext is not None else None
                 if not j:

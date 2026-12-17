@@ -117,6 +117,10 @@
   #others button.sel { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
 
   /* ---------- rail (frame) ---------- */
+  #stage { width:100%; display:flex; gap:var(--sp-4); align-items:flex-start; justify-content:center; flex:none; }
+  #stage .sheet { flex:0 1 auto; }
+  #taskside { width:340px; flex:none; }
+  @media (max-width:1300px) { #stage { flex-direction:column; align-items:center; } #taskside { width:min(100%, calc(52vh * 1272 / 1024)); } }
   #duo { width:min(100%, calc(52vh * 1272 / 1024)); display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-4); align-items:start; flex:none; }
   @media (max-width:1100px) { #duo { grid-template-columns:1fr; } }
   aside { padding:0 var(--sp-5) var(--sp-5); overflow:auto; display:flex; flex-direction:column; gap:var(--sp-4); }
@@ -193,7 +197,8 @@
   #livecard { display:none; padding:0; overflow:hidden; } #livecard.on { display:block; }
   #livecard img { width:100%; display:block; aspect-ratio:16/9; background:var(--surface); }
   #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
-  #robotcv { width:100%; height:auto; display:block; background:var(--surface, #f3f4f7); border-radius:8px; margin-top:var(--sp-2); }
+  #robot3d { width:100%; height:300px; background:var(--surface, #f3f4f7); border-radius:8px; margin-top:var(--sp-2); overflow:hidden; cursor:grab; }
+  #robot3d canvas { display:block; }
   .sub { margin:var(--sp-3) 0 var(--sp-2); font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .turns { margin-top:var(--sp-2); color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
   .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
@@ -257,23 +262,15 @@
 </div>
 
 <main>
+  <div id="stage">
   <div class="sheet" id="view">
     <div id="empty"><span class="title" data-i="empty"></span><span class="caption" data-i="emptySub"></span></div>
     <canvas id="cv"></canvas>
     <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip" id="m_scene"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
     <div id="loading" data-i="loading"></div>
-</div>
   </div>
-    <div id="target">
-      <canvas id="zoom" width="192" height="192"></canvas>
-      <div>
-        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div></div>
-        <div class="tags" id="tags"></div>
-      </div>
-      <div id="others"></div>
-    </div>
-<div id="duo">
+  <div id="taskside">
     <div class="card">
     <h2 data-i="taskH"></h2>
     <div id="tmsg"></div>
@@ -299,6 +296,17 @@
       <label class="chk"><input type="checkbox" id="stepmode" checked><span data-i="stepMode"></span></label>
     </div>
   </div>
+  </div>
+  </div>
+    <div id="target">
+      <canvas id="zoom" width="192" height="192"></canvas>
+      <div>
+        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div></div>
+        <div class="tags" id="tags"></div>
+      </div>
+      <div id="others"></div>
+    </div>
+<div id="duo">
 
     <div class="card">
     <h2 data-i="partsH"></h2>
@@ -328,17 +336,6 @@
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
 
   <div class="card">
-    <h2 data-i="where"></h2>
-    <canvas id="robotcv" width="640" height="300"></canvas>
-    <div class="sub" data-i="jointH"></div>
-    <div class="kv" id="joints"></div>
-    <div class="sub" data-i="worldH"></div>
-    <div class="kv" id="pose"></div>
-    <div class="turns" id="turns"></div>
-    <div id="alarms"></div>
-  </div>
-
-  <div class="card">
     <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
   </div>
 
@@ -354,10 +351,27 @@
 
 
   <div class="card">
+    <h2 data-i="where"></h2>
+    <div id="robot3d"></div>
+    <div class="sub" data-i="jointH"></div>
+    <div class="kv" id="joints"></div>
+    <div class="sub" data-i="worldH"></div>
+    <div class="kv" id="pose"></div>
+    <div class="turns" id="turns"></div>
+    <div id="alarms"></div>
+  </div>
+
+  <div class="card">
     <button class="btn" id="b_reset"><span class="txt"><span class="label" data-i="reset"></span><span class="caption" data-i="resetSub"></span></span></button>
   </div>
 </aside>
 
+<script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script>
+<script type="module">
+import { mount } from "/static/robot3d.js";
+window.robot3d = mount(document.getElementById("robot3d"));
+if (window._js) window.robot3d.set(window._js);
+</script>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -586,7 +600,7 @@ function render() {
     $("m_prev").textContent = t("liveOff"); $("m_prev").style.display = s.ext_ok ? "none" : ""; $("m_prev").classList.toggle("on", !s.ext_ok);
   }
   const js = s.joints;
-  drawRobot(js);
+  if (window.robot3d) window.robot3d.set(js); else window._js = js;
   $("joints").innerHTML = js ? js.map((v, i) => `<div><span>J${i + 1}</span><b>${fmt(v, 3)}</b></div>`).join("") : "";
   $("turns").textContent = s.cfg ? `Config ${s.cfg.flip} · turns J4 ${s.cfg.turns[0]} · J5 ${s.cfg.turns[1]} · J6 ${s.cfg.turns[2]}${s.tool != null ? " · Tool " + s.tool : ""}` : "";
   const p = s.pose;
