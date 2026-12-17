@@ -196,6 +196,9 @@ class Runner:
             self.off["base_ring"] = [bx, by, 0.0, 0.0]
             self.log(f"hexagon target: using the base correction dx={bx:+.1f} dy={by:+.1f}")
         target = dict(target)
+        # fixed correction of where parts go onto the base, from the operator nudges (robot/config.yaml)
+        po = t.get("place_offset") or [0, 0]
+        target["x"], target["y"] = target["x"] + po[0], target["y"] + po[1]
         target["x"], target["y"], r = self._apply(key, target["x"], target["y"], r)
         self.focus = key
         return target, r, t["table_z"] + t["seat"][name] + t["parts"][name]["grip"]

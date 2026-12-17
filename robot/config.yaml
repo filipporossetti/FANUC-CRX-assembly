@@ -43,6 +43,7 @@ task:
   angle_offset: {ring: 0, hex: 0}
   ring_on_base: 0         # ring angle relative to the base flat when seated
   place_clearance: 3      # open this many mm above the seated position
+  place_offset: [1, -7]   # mm added to the base position when placing onto it: operator nudges 2026-12-17 (ring +4/-10, hex -2/-8, ring 0/-6)
   screw: {step_deg: -60, total_down: 12.6, pitch: 6.7, ring_top: 29.6, tip_clear: 1, catch_steps: 2, follow: 0.9, drop_mm: 3}   # hexagon held 3 mm above its rest, released to drop onto the thread, re-gripped; 2 turns in place to catch; then down at 90% of the pitch   # ~1.5 turns for 10 mm (user); stops early if the pad tips would reach the ring top
 
 # Parts are tall and the camera looks at them from 63 cm: a part away from the image centre is seen

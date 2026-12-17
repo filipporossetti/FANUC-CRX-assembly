@@ -574,7 +574,8 @@ class App:
             s["state"] = "done"
         self.task["i"] = len(steps)
         self.log("task finished")
-        self.cmd.goto_home()
+        if not self._at_view():
+            self.cmd.goto_home()
 
     def pick(self, x, y, back):
         self.log(f"pick at X={x:.1f} Y={y:.1f}")
