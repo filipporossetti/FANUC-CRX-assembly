@@ -306,17 +306,22 @@
       <button class="btn" id="b_task" disabled><span class="txt"><span class="label" data-i="taskRun"></span><span class="caption" id="taskSub"></span></span></button>
       <button class="btn primary" id="b_next"><span class="txt"><span class="label" data-i="taskNext"></span><span class="caption" id="nextSub"></span></span></button>
       <div id="nudge">
-        <div class="hint" id="nudgeHint">Not centred? Move 1 mm (or 2°) at a time, then Next step. The correction is kept for the rest of this part.</div>
+        <div class="hint" id="nudgeHint">Not centred? Move it, then Next step. The correction is kept for the rest of this part.</div>
+        <div class="row" id="nstep">
+          <button class="btn" data-s="1">Step 1 mm · 2°</button>
+          <button class="btn" data-s="2">Step 2 mm · 4°</button>
+          <button class="btn" data-s="5">Step 5 mm · 10°</button>
+        </div>
         <div class="row">
-          <button class="btn" data-n="0,0,-2">R −2°</button>
-          <button class="btn" data-n="0,1,0">Y +1 (toward robot)</button>
-          <button class="btn" data-n="0,0,2">R +2°</button>
-          <button class="btn" data-n="-1,0,0">X −1</button>
-          <button class="btn" data-n="0,-1,0">Y −1 (away)</button>
-          <button class="btn" data-n="1,0,0">X +1</button>
-          <button class="btn" data-n="0,0,0,1">Z +1 (up)</button>
+          <button class="btn" data-n="0,0,-2">R −</button>
+          <button class="btn" data-n="0,1,0">Y + (toward robot)</button>
+          <button class="btn" data-n="0,0,2">R +</button>
+          <button class="btn" data-n="-1,0,0">X −</button>
+          <button class="btn" data-n="0,-1,0">Y − (away)</button>
+          <button class="btn" data-n="1,0,0">X +</button>
+          <button class="btn" data-n="0,0,0,1">Z + (up)</button>
           <span></span>
-          <button class="btn" data-n="0,0,0,-1">Z −1 (down)</button>
+          <button class="btn" data-n="0,0,0,-1">Z − (down)</button>
         </div>
         <div class="hint" id="nudgeOff"></div>
       </div>
@@ -922,8 +927,13 @@ $("b_task").onclick = () => {
   post("/api/task/run", {step_mode:step}).then(refreshStatus);
 };
 $("b_next").onclick = () => post("/api/task/next").then(refreshStatus);
+let nstep = 1;
+function showStep() { document.querySelectorAll("#nstep [data-s]").forEach(b => b.classList.toggle("primary", +b.dataset.s === nstep)); }
+document.querySelectorAll("#nstep [data-s]").forEach(b => b.onclick = () => { nstep = +b.dataset.s; showStep(); });
+showStep();
 document.querySelectorAll("#nudge [data-n]").forEach(b => b.onclick = () => {
-  const [dx, dy, dr, dz = 0] = b.dataset.n.split(",").map(Number);
+  let [dx, dy, dr, dz = 0] = b.dataset.n.split(",").map(Number);
+  dx *= nstep; dy *= nstep; dr *= nstep; dz *= nstep;
   b.disabled = true;
   post("/api/task/nudge", {dx, dy, dr, dz}).then(r => {
     b.disabled = false;
