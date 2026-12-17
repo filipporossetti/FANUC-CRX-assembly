@@ -382,7 +382,13 @@ class App:
                 # centre and rotation for the given class (the base is measured from its hole)
                 o = orient.orient(gray, d["box"], cls)
                 bx, by, bw, bh = d["box"]
-                u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
+                if colour is not None:
+                    # wrist camera straight above: the YOLO box centre is the part centre. The shape-based
+                    # centre (orient) was tuned on the old camera and is off by 2-6 mm here (once 27 mm);
+                    # it is used only for the rotation.
+                    u, v = bx + bw / 2, by + bh / 2
+                else:
+                    u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
                 x, y = cal.to_robot(u * k, v * k)
                 x, y = self._unparallax(x, y, cls, ext)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
