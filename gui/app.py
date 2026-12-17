@@ -323,7 +323,7 @@ class App:
         from PIL import Image
         img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
         self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "external camera"},
-                     cal=self.cal_ext, k=1.0, ext=True, quiet=not save)
+                     cal=self.cal_ext, k=1.0, ext=True, quiet=not save, colour=f)
 
     def grab(self, after_ustick=None):
         if after_ustick is not None:
@@ -365,11 +365,11 @@ class App:
             return x + (cx - x) * f, y + (cy - y) * f
         return x, y
 
-    def analyse(self, img, info, cal, k, ext, quiet=False):
+    def analyse(self, img, info, cal, k, ext, quiet=False, colour=None):
         with self.alock:
-            self._analyse(img, info, cal, k, ext, quiet)
+            self._analyse(img, info, cal, k, ext, quiet, colour)
 
-    def _analyse(self, img, info, cal, k, ext, quiet):
+    def _analyse(self, img, info, cal, k, ext, quiet, colour=None):
         gray = np.array(img)
         preview = img.width < 600
         dets, scene = [], None
@@ -394,7 +394,9 @@ class App:
                     x2, y2 = self._unparallax(x2, y2, cls, ext)
                     d["angle"] = float(np.degrees(np.arctan2(y2 - y, x2 - x)) % o[3])
                     d["period"] = o[3]
-            for d in parts(model, gray):
+            # the wrist-camera model was trained on colour photos at 1280 px: give it the colour frame
+            for d in parts(model, colour if colour is not None else gray,
+                           imgsz=1280 if colour is not None else None):
                 locate(d, d["cls"])
                 dets.append(d)
             dets.sort(key=lambda d: -d["conf"])

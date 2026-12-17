@@ -75,14 +75,15 @@ def _iou(a, b):
     return inter / ((ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter + 1e-9)
 
 
-def parts(model, gray, keep=0.25):
+def parts(model, gray, keep=0.25, imgsz=None):
     """Multi-class detection with a probability for every class of each object.
     YOLO is run with a low threshold and per-class NMS, so one object can come back as several
     boxes with different classes; boxes that overlap are merged into one object whose class
     probabilities are the confidences of those boxes. -> [{cls, conf, probs, box(x,y,w,h)}]"""
     names = model.names
-    rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-    res = model.predict(rgb, conf=0.03, iou=0.5, verbose=False, agnostic_nms=False)[0]
+    rgb = gray if gray.ndim == 3 else cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)   # colour frames pass through
+    kw = {"imgsz": imgsz} if imgsz else {}
+    res = model.predict(rgb, conf=0.03, iou=0.5, verbose=False, agnostic_nms=False, **kw)[0]
     cand = sorted(((b.xyxy[0].tolist(), names[int(b.cls[0])], float(b.conf[0])) for b in res.boxes),
                   key=lambda c: -c[2])
     objs = []
