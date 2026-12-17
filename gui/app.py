@@ -727,7 +727,7 @@ def serve(app, port):
             if stem and stem not in labels.photos():
                 return self._send(404, {"error": "unknown photo"})
             if self.path == "/api/label/list":
-                return self._send(200, [{"stem": s, "done": bool(labels.load(s).get("done"))} for s in labels.photos()])
+                return self._send(200, [{"stem": s, "done": labels.is_done(s)} for s in labels.photos()])
             if self.path == "/api/label/get":
                 return self._send(200, labels.load(stem))
             if self.path == "/api/label/img":

@@ -41,7 +41,7 @@ def photos():
 def propose(gray):
     """Dark objects on the bright plate -> candidate boxes [x, y, w, h]. Holes are too small,
     the plate edge is too thin, anything touching the image border is dropped."""
-    bg = cv2.medianBlur(gray, 151)
+    bg = _bg(gray)
     diff = cv2.subtract(bg, gray)
     m = (diff > 28).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
@@ -61,7 +61,7 @@ def shape(gray, box):
     """Hole size relative to the part outline: hexagon ~0.05, base ~0.2, ring ~0.35."""
     x, y, w, h = box
     c = gray[y:y + h, x:x + w].astype(float)
-    bg = cv2.medianBlur(gray, 151)[y:y + h, x:x + w].astype(float)
+    bg = _bg(gray)[y:y + h, x:x + w].astype(float)
     dark = (bg - c > 28).astype(np.uint8)
     filled = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     cnts, _ = cv2.findContours(filled, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -81,6 +81,19 @@ def guess(gray, box):
     if hole >= 0.28:
         return "ring"
     return "base"
+
+
+def _bg(gray):
+    """Smooth background (plate brightness) without the parts: median on a reduced copy (fast)."""
+    small = cv2.resize(gray, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+    k = max(3, (151 // 4) | 1)
+    return cv2.resize(cv2.medianBlur(small, k), (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+def is_done(stem):
+    """Labelled and saved as done (reads only the label file)."""
+    f = LABELS / f"{stem}.json"
+    return f.exists() and bool(json.loads(f.read_text()).get("done"))
 
 
 def load(stem):
