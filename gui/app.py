@@ -98,6 +98,9 @@ class App:
             self.ext = ExtCam(ex.get("index", 0), self.log)
             self.cal_ext = Calib.load(ROOT / ex["calib"])
             self.ext_c = np.array(ex["cam"], float)
+        self.alock = threading.Lock()
+        if self.ext is not None:
+            threading.Thread(target=self._watch, daemon=True).start()
         self.det = Detector(model)
         self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
@@ -168,8 +171,20 @@ class App:
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True}
 
-    def grab_ext(self):
-        """Analyse the current frame of the fixed camera (no robot move)."""
+    def _watch(self):
+        """The fixed camera watches the table all the time: detect the parts about once a second."""
+        while True:
+            time.sleep(0.8)
+            if self.busy in ("snap", "image"):
+                continue
+            try:
+                self.grab_ext(save=False)
+            except Exception:
+                time.sleep(2)
+
+    def grab_ext(self, save=True):
+        """Analyse the current frame of the fixed camera (no robot move). save=True keeps the frame
+        (data/extsnaps) and logs it; the continuous watch does neither."""
         import cv2
         f = None
         for _ in range(40):
@@ -179,12 +194,13 @@ class App:
             time.sleep(0.05)
         if f is None:
             raise RuntimeError("No image from the external camera. Is it plugged in (and the viewer window closed)?")
-        EXTSNAPS.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(EXTSNAPS / time.strftime("%Y%m%d_%H%M%S.png")), f)
+        if save:
+            EXTSNAPS.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(EXTSNAPS / time.strftime("%Y%m%d_%H%M%S.png")), f)
         from PIL import Image
         img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
         self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "external camera"},
-                     cal=self.cal_ext, k=1.0, ext=True)
+                     cal=self.cal_ext, k=1.0, ext=True, quiet=not save)
 
     def grab(self, after_ustick=None):
         if after_ustick is not None:
@@ -226,7 +242,11 @@ class App:
             return x + (cx - x) * f, y + (cy - y) * f
         return x, y
 
-    def analyse(self, img, info, cal, k, ext):
+    def analyse(self, img, info, cal, k, ext, quiet=False):
+        with self.alock:
+            self._analyse(img, info, cal, k, ext, quiet)
+
+    def _analyse(self, img, info, cal, k, ext, quiet):
         gray = np.array(img)
         preview = img.width < 600
         dets, scene = [], None
@@ -264,23 +284,26 @@ class App:
             for p, i in scene["parts"].items():
                 d = dets[i]
                 if d["cls"] != p:
-                    self.log(f"object {i + 1}: YOLO said {d['cls']} ({d['conf']:.2f}), the scene says {p}")
+                    quiet or self.log(f"object {i + 1}: YOLO said {d['cls']} ({d['conf']:.2f}), the scene says {p}")
                     d["yolo_cls"] = d["cls"]
                     d["cls"] = p
                     locate(d, p)
             for i, d in enumerate(dets):
                 d["ignored"] = sc["scene"] != "unclear" and i not in used   # not one of the 3 parts: a distractor
-            self.log(scene["message"])
+            quiet or self.log(scene["message"])
         else:
             for u, v, score, box in self.det(gray):
                 x, y = cal.to_robot(u * k, v * k)
                 dets.append({"u": u, "v": v, "score": score, "box": box, "x": x, "y": y,
                              "in_box": self._inside(x, y)})
-        small = img.copy()
-        small.thumbnail((800, 800))
-        buf = io.BytesIO()
-        small.save(buf, "JPEG", quality=85)
-        self.last = {"jpg": base64.b64encode(buf.getvalue()).decode(), "w": img.width, "h": img.height,
+        jpg = None
+        if not ext:            # the fixed camera's picture comes live from /api/frame.jpg
+            small = img.copy()
+            small.thumbnail((800, 800))
+            buf = io.BytesIO()
+            small.save(buf, "JPEG", quality=85)
+            jpg = base64.b64encode(buf.getvalue()).decode()
+        self.last = {"jpg": jpg, "w": img.width, "h": img.height,
                      "scale": k, "preview": preview,
                      "dets": dets, "scene": scene, "time": info.get("time"), "process": info.get("process"),
                      "source": "external" if ext else "robot"}
@@ -290,6 +313,8 @@ class App:
                          "error": None if pl["ok"] else pl["error"], "message": pl.get("message")}
         self.img_seq += 1
         self.last["seq"] = self.img_seq
+        if quiet:
+            return
         self.log(f"image {info.get('time')}: {len(dets)} part(s) found"
                  + (f", best at X={dets[0]['x']:.1f} Y={dets[0]['y']:.1f}" if dets else ""))
 
@@ -475,6 +500,11 @@ def serve(app, port):
             self.path, _, self.raw_q = self.path.partition("?")
             if self.path in ("/", "/index.html"):
                 return self._send(200, (GUI / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path.startswith("/api/frame.jpg"):
+                j = app.ext.jpeg() if app.ext is not None else None
+                if not j:
+                    return self._send(503, {"error": "no frame"})
+                return self._send(200, j, "image/jpeg")
             if self.path == "/api/live.mjpg":
                 if app.ext is None:
                     return self._send(404, {"error": "no external camera"})

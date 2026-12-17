@@ -193,7 +193,7 @@
   #livecard { display:none; padding:0; overflow:hidden; } #livecard.on { display:block; }
   #livecard img { width:100%; display:block; aspect-ratio:16/9; background:var(--surface); }
   #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
-  .kv.j { margin-top:var(--sp-3); }
+  .sub { margin:var(--sp-3) 0 var(--sp-2); font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .turns { margin-top:var(--sp-2); color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
   .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
   .kv span { display:block; font-size:13px; line-height:18px; color:var(--muted); }
@@ -326,7 +326,15 @@
   <div class="card" id="livenote" data-i="banner"></div>
   <div class="card" id="activity"><span class="label" id="act_t"></span><span class="caption" id="act_s"></span></div>
 
-  <div class="card" id="livecard"><img id="liveimg" alt=""><div class="cap" id="livecap"></div></div>
+  <div class="card">
+    <h2 data-i="where"></h2>
+    <div class="sub" data-i="jointH"></div>
+    <div class="kv" id="joints"></div>
+    <div class="sub" data-i="worldH"></div>
+    <div class="kv" id="pose"></div>
+    <div class="turns" id="turns"></div>
+    <div id="alarms"></div>
+  </div>
 
   <div class="card">
     <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
@@ -342,13 +350,6 @@
     <button class="btn" id="b_goto"><span class="txt"><span class="label" data-i="s1"></span><span class="caption" data-i="s1sub"></span></span></button>
   </div>
 
-  <div class="card">
-    <h2 data-i="where"></h2>
-    <div class="kv" id="pose"></div>
-    <div class="kv j" id="joints"></div>
-    <div class="turns" id="turns"></div>
-    <div id="alarms"></div>
-  </div>
 
   <div class="card">
     <button class="btn" id="b_reset"><span class="txt"><span class="label" data-i="reset"></span><span class="caption" data-i="resetSub"></span></span></button>
@@ -385,7 +386,8 @@ const COPY = {
     stopped:"Stopped. To continue, restart PC_SERVER on the tablet, then press Reset.",
     stopFail:"The robot did not confirm the stop. Use the E-stop.", detector:"Detector",
     steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
-    s2ext:"From the fixed camera: the robot does not move", liveCap:"Fixed camera, live", liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
+    s2ext:"Keeps this frame for training", s2extL:"Save this frame", jointH:"Joint (°)", worldH:"World (mm, °)",
+    liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
     recT:"It stopped. To start again:",
@@ -426,7 +428,8 @@ const COPY = {
     stopped:"Fermato. Per continuare riavvia PC_SERVER sul tablet, poi premi Reset.",
     stopFail:"Il robot non ha confermato l'arresto. Usa l'arresto di emergenza.", detector:"Rilevatore",
     steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
-    s2ext:"Dalla camera fissa: il robot non si muove", liveCap:"Camera fissa, in diretta", liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
+    s2ext:"Tiene questo fotogramma per il training", s2extL:"Salva questo fotogramma", jointH:"Giunti (°)", worldH:"World (mm, °)",
+    liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
     recT:"Si è fermato. Per ripartire:",
@@ -568,17 +571,17 @@ function render() {
   renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
   if (s.ext) {
-    $("livecard").classList.add("on");
-    if (!$("liveimg").src) $("liveimg").src = "/api/live.mjpg";
-    $("livecap").textContent = s.ext_ok ? t("liveCap") : t("liveOff");
-    const cap = document.querySelector('#b_snap [data-i="s2sub"]');
+    startLive();
+    const cap = document.querySelector('#b_snap [data-i="s2sub"]'), lab = document.querySelector('#b_snap [data-i="s2"]');
     if (cap) cap.textContent = t("s2ext");
+    if (lab) lab.textContent = t("s2extL");
+    $("m_prev").textContent = t("liveOff"); $("m_prev").style.display = s.ext_ok ? "none" : ""; $("m_prev").classList.toggle("on", !s.ext_ok);
   }
   const js = s.joints;
-  $("joints").innerHTML = js ? js.map((v, i) => `<div><span>J${i + 1}</span><b>${fmt(v)}°</b></div>`).join("") : "";
+  $("joints").innerHTML = js ? js.map((v, i) => `<div><span>J${i + 1}</span><b>${fmt(v, 3)}</b></div>`).join("") : "";
   $("turns").textContent = s.cfg ? `Config ${s.cfg.flip} · turns J4 ${s.cfg.turns[0]} · J5 ${s.cfg.turns[1]} · J6 ${s.cfg.turns[2]}${s.tool != null ? " · Tool " + s.tool : ""}` : "";
   const p = s.pose;
-  $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${fmt(p[k])}</b></div>`).join("") : "";
+  $("pose").innerHTML = p ? ["X", "Y", "Z", "W", "P", "R"].map(k => `<div><span>${k}</span><b>${fmt(p[k], 3)}</b></div>`).join("") : "";
   let cls, title, sub;
   if (!s.connected) { cls = "stop"; title = t("actOff"); sub = t("actOffSub"); }
   else if (busy) { cls = "busy"; [title, sub] = t("busy")[busy] || [busy, ""]; }
@@ -609,11 +612,38 @@ async function refreshStatus() {
 
 async function loadLast() {
   const j = await (await fetch("/api/last")).json();
-  if (!j.jpg) return;
+  if (!j.jpg && !(S && S.ext)) return;
+  const prev = chosen;
   last = j;
-  chosen = j.dets && j.dets.length ? (j.dets.find(d => d.in_box && !d.ignored) || null) : null;   // never default to a target outside the work area
-  img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
-  img.src = "data:image/jpeg;base64," + j.jpg;
+  const dets = (j.dets || []).filter(d => d.in_box && !d.ignored);
+  if (prev && prev.manual) chosen = prev;                       // a clicked point stays until the next click
+  else if (prev) {                                              // follow the same part from frame to frame
+    const same = dets.filter(d => d.cls === prev.cls).sort((a, b) => Math.hypot(a.u - prev.u, a.v - prev.v) - Math.hypot(b.u - prev.u, b.v - prev.v));
+    chosen = same[0] || dets[0] || null;
+  } else chosen = dets[0] || null;                              // never default to a target outside the work area
+  if (j.jpg) {
+    img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
+    img.src = "data:image/jpeg;base64," + j.jpg;
+  } else { draw(); render(); }
+}
+
+/* the fixed camera: pull a fresh frame about 8 times a second and redraw the parts on it */
+let liveOn = false;
+function startLive() {
+  if (liveOn) return;
+  liveOn = true;
+  const pull = () => {
+    const im = new Image();
+    im.onload = () => {
+      img = im;
+      if (!last) last = {w:1920, h:1080, dets:[], scene:null};
+      draw();
+      setTimeout(pull, 120);
+    };
+    im.onerror = () => setTimeout(pull, 1000);
+    im.src = "/api/frame.jpg?" + Date.now();
+  };
+  pull();
 }
 
 /* ---------------- drawing on the sheet ---------------- */
