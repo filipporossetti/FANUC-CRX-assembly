@@ -203,6 +203,18 @@ class Commander:
         """Gripper vertical above the table, wrist in the middle of its range."""
         self.move_joints(self.cfg["work_joints"])
 
+    def goto_home(self):
+        """The standard pose. With the fixed external camera: the work pose (centre of the table,
+        gripper vertical, about 27 cm above it), lifting straight up first if the gripper is low.
+        With only the wrist camera: the photo position."""
+        if not self.cfg.get("extcam"):
+            return self.goto_snap()
+        if not self.dry_run:
+            pose, _ = self.current()
+            if pose[2] < 40:
+                self.send(LINEAR, [pose[0], pose[1], 100.0] + pose[3:])
+        self.goto_work()
+
     def _vertical(self, x, y, z, r):
         w, p = self.cfg.get("vertical_wp", [180.0, 0.0])
         return [x, y, z, w, p, r]

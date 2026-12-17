@@ -193,6 +193,7 @@
   #livecard { display:none; padding:0; overflow:hidden; } #livecard.on { display:block; }
   #livecard img { width:100%; display:block; aspect-ratio:16/9; background:var(--surface); }
   #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
+  #robotcv { width:100%; height:auto; display:block; background:var(--surface, #f3f4f7); border-radius:8px; margin-top:var(--sp-2); }
   .sub { margin:var(--sp-3) 0 var(--sp-2); font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .turns { margin-top:var(--sp-2); color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
   .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
@@ -328,6 +329,7 @@
 
   <div class="card">
     <h2 data-i="where"></h2>
+    <canvas id="robotcv" width="640" height="300"></canvas>
     <div class="sub" data-i="jointH"></div>
     <div class="kv" id="joints"></div>
     <div class="sub" data-i="worldH"></div>
@@ -375,7 +377,7 @@ const COPY = {
     stepOf:(i, n) => `Step ${i} of ${n}`,
     cls:{base:"Base", ring:"Ring", hex:"Hexagon", base_ring:"Base + ring", assembled:"Assembled"},
     scene:{separate:"3 parts apart · next: ring", base_ring:"Base + ring · next: hexagon", assembled:"Assembled · done", unclear:"Unclear scene · check the table"},
-    connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", guiDown:"GUI server stopped",
+    connOk:"Connected", connBad:"Not reachable", atSnap:"At the photo position", notSnap:"Not at the photo position", atHome:"At home", notHome:"Not at home", guiDown:"GUI server stopped",
     empty:"No photo yet", emptySub:"Take a photo to start.", loading:"Getting the photo",
     previewChip:"Preview photo", parts:n => `${n} part${n === 1 ? "" : "s"} found`,
     legend:"Found · Outside the work area · Pick point",
@@ -386,7 +388,8 @@ const COPY = {
     stopped:"Stopped. To continue, restart PC_SERVER on the tablet, then press Reset.",
     stopFail:"The robot did not confirm the stop. Use the E-stop.", detector:"Detector",
     steps:"Steps", s1:"Go to the photo position", s1sub:"Joint move at 20%", s2:"Take a photo", s2sub:"It goes to the photo position, then finds the part",
-    s2ext:"Keeps this frame for training", s2extL:"Save this frame", jointH:"Joint (°)", worldH:"World (mm, °)",
+    s2ext:"Finds the parts now and keeps the frame. The robot does not move", s2extL:"Take a photo",
+    s1ext:"Go home", s1extSub:"Centre of the table, gripper vertical, about 27 cm up", jointH:"Joint (°)", worldH:"World (mm, °)",
     liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
@@ -417,7 +420,7 @@ const COPY = {
     stepOf:(i, n) => `Passo ${i} di ${n}`,
     cls:{base:"Base", ring:"Anello", hex:"Esagono", base_ring:"Base + anello", assembled:"Assemblato"},
     scene:{separate:"3 pezzi separati · prossimo: anello", base_ring:"Base + anello · prossimo: esagono", assembled:"Assemblato · finito", unclear:"Scena poco chiara · controlla il tavolo"},
-    connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", guiDown:"Server GUI fermo",
+    connOk:"Connesso", connBad:"Non raggiungibile", atSnap:"In posizione foto", notSnap:"Non in posizione foto", atHome:"In home", notHome:"Non in home", guiDown:"Server GUI fermo",
     empty:"Nessuna foto", emptySub:"Scatta una foto per iniziare.", loading:"Scarico la foto",
     previewChip:"Foto di anteprima", parts:n => n === 1 ? "1 pezzo trovato" : `${n} pezzi trovati`,
     legend:"Trovato · Fuori dall'area di lavoro · Punto di presa",
@@ -428,7 +431,8 @@ const COPY = {
     stopped:"Fermato. Per continuare riavvia PC_SERVER sul tablet, poi premi Reset.",
     stopFail:"Il robot non ha confermato l'arresto. Usa l'arresto di emergenza.", detector:"Rilevatore",
     steps:"Passi", s1:"Vai in posizione foto", s1sub:"Movimento giunti al 20%", s2:"Scatta una foto", s2sub:"Va in posizione foto, poi trova il pezzo",
-    s2ext:"Tiene questo fotogramma per il training", s2extL:"Salva questo fotogramma", jointH:"Giunti (°)", worldH:"World (mm, °)",
+    s2ext:"Trova i pezzi adesso e salva il fotogramma. Il robot non si muove", s2extL:"Scatta una foto",
+    s1ext:"Vai in home", s1extSub:"Centro del tavolo, pinza verticale, circa 27 cm sopra", jointH:"Giunti (°)", worldH:"World (mm, °)",
     liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
@@ -562,8 +566,9 @@ function render() {
   $("status").className = "status " + (s.connected ? "ok" : "stop");
   $("conn").textContent = s.connected ? t("connOk") : t("connBad");
   $("atsnap").style.display = s.connected ? "" : "none";
-  $("atsnap").className = "status " + (s.at_snap ? "ok" : "warn");
-  $("atsnapT").textContent = s.at_snap ? t("atSnap") : t("notSnap");
+  const atH = s.ext ? s.at_home : s.at_snap;
+  $("atsnap").className = "status " + (atH ? "ok" : "warn");
+  $("atsnapT").textContent = s.ext ? (s.at_home ? t("atHome") : t("notHome")) : (s.at_snap ? t("atSnap") : t("notSnap"));
   setMode(s.dry_run);
   busy = s.busy;
   ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
@@ -575,9 +580,13 @@ function render() {
     const cap = document.querySelector('#b_snap [data-i="s2sub"]'), lab = document.querySelector('#b_snap [data-i="s2"]');
     if (cap) cap.textContent = t("s2ext");
     if (lab) lab.textContent = t("s2extL");
+    const g1 = document.querySelector('#b_goto [data-i="s1"]'), g2 = document.querySelector('#b_goto [data-i="s1sub"]');
+    if (g1) g1.textContent = t("s1ext");
+    if (g2) g2.textContent = t("s1extSub");
     $("m_prev").textContent = t("liveOff"); $("m_prev").style.display = s.ext_ok ? "none" : ""; $("m_prev").classList.toggle("on", !s.ext_ok);
   }
   const js = s.joints;
+  drawRobot(js);
   $("joints").innerHTML = js ? js.map((v, i) => `<div><span>J${i + 1}</span><b>${fmt(v, 3)}</b></div>`).join("") : "";
   $("turns").textContent = s.cfg ? `Config ${s.cfg.flip} · turns J4 ${s.cfg.turns[0]} · J5 ${s.cfg.turns[1]} · J6 ${s.cfg.turns[2]}${s.tool != null ? " · Tool " + s.tool : ""}` : "";
   const p = s.pose;
@@ -625,6 +634,66 @@ async function loadLast() {
     img.onload = () => { draw(); $("b_snap").classList.add("done"); render(); };
     img.src = "data:image/jpeg;base64," + j.jpg;
   } else { draw(); render(); }
+}
+
+/* ---------------- the robot, drawn from its joint angles (side view of the arm + top view of J1) ----------------
+   CRX-10iA: upper arm 540 mm, forearm 540 mm, J2 axis = world Z 0, J2 from vertical, J3 from horizontal (FANUC),
+   gripper about 350 mm from the wrist centre to the pad tips. */
+function drawRobot(js) {
+  const cv = $("robotcv"); if (!cv) return;
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!js) return;
+  const r = a => a * Math.PI / 180, [j1, j2, j3, j4, j5, j6] = js;
+  const ink = "#141c2b", mute = "#8a93a3", acc = C.accent;
+  // side view: 1 px = s mm, shoulder at (ox, oy)
+  const s = 0.2, ox = 150, oy = 215, X = x => ox + x * s, Y = z => oy - z * s;
+  const L1 = 540, L2 = 540, LT = 350;
+  const el = [L1 * Math.sin(r(j2)), L1 * Math.cos(r(j2))];
+  const wr = [el[0] + L2 * Math.cos(r(j3)), el[1] + L2 * Math.sin(r(j3))];
+  const pitch = j3 + (Math.cos(r(j4)) >= 0 ? j5 : -j5);           // tool direction from horizontal
+  const tp = [wr[0] + LT * Math.cos(r(pitch)), wr[1] + LT * Math.sin(r(pitch))];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  // floor, table
+  ctx.strokeStyle = mute; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(20, Y(-245)); ctx.lineTo(W * 0.62, Y(-245)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#d9dde4"; ctx.fillRect(X(300), Y(-167), (1100 - 300) * s, 6);
+  ctx.fillStyle = mute; ctx.font = "600 11px Manrope, system-ui"; ctx.fillText("table", X(300), Y(-167) + 18);
+  // base
+  ctx.fillStyle = "#c8cdd6"; ctx.fillRect(X(-70), Y(0), 140 * s, 245 * s);
+  // links
+  const seg = (a, b, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke(); };
+  seg([0, 0], el, 14, "#e9ebef"); seg([0, 0], el, 10, acc);
+  seg(el, wr, 12, "#e9ebef"); seg(el, wr, 8, acc);
+  seg(wr, tp, 6, ink);
+  // jaws
+  const n = [-Math.sin(r(pitch)), Math.cos(r(pitch))];
+  [-1, 1].forEach(k => seg([tp[0] + n[0] * 18 * k, tp[1] + n[1] * 18 * k], [tp[0] + n[0] * 18 * k - 40 * Math.cos(r(pitch)), tp[1] + n[1] * 18 * k - 40 * Math.sin(r(pitch))], 4, ink));
+  const dot = (p, label, val, dx, dy) => {
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 7, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = "700 13px Manrope, system-ui";
+    ctx.fillText(`${label} ${fmt(val, 1)}°`, X(p[0]) + dx, Y(p[1]) + dy);
+  };
+  dot([0, 0], "J2", j2, -70, -12);
+  dot(el, "J3", j3, 12, -10);
+  dot(wr, "J5", j5, 12, -10);
+  ctx.fillStyle = ink; ctx.font = "700 13px Manrope, system-ui";
+  ctx.fillText(`J4 ${fmt(j4, 1)}°    J6 ${fmt(j6, 1)}°`, 16, H - 14);
+  ctx.fillStyle = mute; ctx.font = "600 12px Manrope, system-ui";
+  ctx.fillText(`drawn tip Z ≈ ${fmt(tp[1], 0)} mm`, 200, H - 14);
+  // top view: J1
+  const cx = W - 105, cy = 120, R = 70;
+  ctx.strokeStyle = "#d9dde4"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+  ctx.fillStyle = mute; ctx.font = "600 11px Manrope, system-ui";
+  ctx.fillText("+X", cx + R + 6, cy + 4); ctx.fillText("+Y", cx - 8, cy - R - 6); ctx.fillText("top view", cx - 24, cy + R + 22);
+  ctx.strokeStyle = "#d9dde4"; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  // the table sits around Y -640 (in front of the base): draw its outline
+  ctx.fillStyle = "rgba(201,206,214,.5)"; ctx.fillRect(cx - 376 * 0.065, cy + 356 * 0.065, 748 * 0.065, 477 * 0.065);
+  ctx.strokeStyle = acc; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(r(j1)) * Math.min(R, tp[0] * 0.065), cy - Math.sin(r(j1)) * Math.min(R, tp[0] * 0.065)); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = ink; ctx.font = "700 13px Manrope, system-ui"; ctx.fillText(`J1 ${fmt(j1, 1)}°`, cx - 30, cy - R - 20);
 }
 
 /* the fixed camera: pull a fresh frame about 8 times a second and redraw the parts on it */

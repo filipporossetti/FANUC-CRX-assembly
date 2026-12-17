@@ -142,6 +142,8 @@ class App:
                 if len(js) == 6 and max(abs(js[k] - sj[k]) for k in (3, 4, 5)) > 10:
                     out["at_snap"] = False
                     out["wrist_flipped"] = True
+            wj = self.cmd.cfg.get("work_joints")
+            out["at_home"] = bool(wj and js and len(js) == 6 and max(abs(js[k] - wj[k]) for k in range(6)) < 1.0)
             out["cmd_reg"] = self.cmd.state()
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
             al = al.split("ERRACT.LS")[-1].splitlines()[1:]
@@ -334,8 +336,8 @@ class App:
 
     def _snap_for_task(self):
         if self.ext is not None:
-            # check photo: take the arm out of the camera's view first
-            self.cmd.goto_snap()
+            # check photo from the standard pose
+            self.cmd.goto_home()
             self.grab_ext()
             return self.last
         self.snap()
@@ -355,7 +357,7 @@ class App:
         self.log(f"pick {name} at X={d['x']:.1f} Y={d['y']:.1f}, R={r:.1f}, Z={z:.1f}")
         self.cmd.pick_at(d["x"], d["y"], z, r)
         if back:
-            self.cmd.goto_snap()
+            self.cmd.goto_home()
 
     def run_task(self, step_mode):
         cfg = self.cmd.cfg
@@ -386,7 +388,7 @@ class App:
             s["state"] = "done"
         self.task["i"] = len(steps)
         self.log("task finished")
-        self.cmd.goto_snap()
+        self.cmd.goto_home()
 
     def pick(self, x, y, back):
         self.log(f"pick at X={x:.1f} Y={y:.1f}")
@@ -427,7 +429,7 @@ class App:
         if path == "/api/image":
             return self.run("image", lambda: self.grab())
         if path == "/api/goto_snap":
-            return self.run("go to snap", c.goto_snap)
+            return self.run("go home", c.goto_home)
         if path == "/api/snap":
             return self.run("snap", self.snap)
         if path == "/api/open":
