@@ -376,7 +376,7 @@ class App:
         model = self.det.model
         if model is not None and "hex" in model.names.values():
             # part model: class, rotation, scene check
-            import orient, scene as scn
+            import cv2, orient, scene as scn
             from detect import parts
             def locate(d, cls):
                 # centre and rotation for the given class (the base is measured from its hole)
@@ -387,6 +387,14 @@ class App:
                     # centre (orient) was tuned on the old camera and is off by 2-6 mm here (once 27 mm);
                     # it is used only for the rotation.
                     u, v = bx + bw / 2, by + bh / 2
+                    if cls in ("ring", "base", "base_ring"):
+                        # round parts with two flats: the YOLO box is loose (up to 40 px larger than the part,
+                        # 11 mm off on 2026-12-17); the circle around the dark outline is the part itself
+                        cc = orient.outline(gray, d["box"])
+                        if cc is not None and len(cc) > 30:
+                            (cu, cvv), rad = cv2.minEnclosingCircle(cv2.convexHull(cc.astype(np.float32)))
+                            if abs(cu - u) < 40 and abs(cvv - v) < 40 and rad < 0.6 * max(bw, bh):
+                                u, v = float(cu), float(cvv)
                 else:
                     u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
                 x, y = cal.to_robot(u * k, v * k)
