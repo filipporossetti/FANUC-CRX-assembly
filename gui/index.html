@@ -164,6 +164,15 @@
   .tsteps li.next { color:var(--text); }
   #tmsg { font-size:14px; color:var(--muted); margin-bottom:var(--sp-2); } #tmsg.warn { color:var(--warn); } #tmsg.stop { color:var(--stop); }
   #b_next { display:none; } #b_next.on { display:flex; }
+  #screwp { display:none; margin-top:var(--sp-2); } #screwp.on { display:block; }
+  #screwp .bar { height:10px; border-radius:5px; background:var(--raised); overflow:hidden; margin:6px 0; }
+  #screwp .bar i { display:block; height:100%; background:var(--accent); transition:width .6s ease; }
+  #screwp .hint, #corr .hint { color:var(--muted); font-size:13px; }
+  #corr { margin-top:var(--sp-3); padding-top:var(--sp-2); border-top:1px solid var(--rule); }
+  #corr .row { display:flex; gap:8px; margin-top:8px; } #corr .row .btn { flex:1; min-height:40px; justify-content:center; }
+  #corr .vals { font-size:13px; font-variant-numeric:tabular-nums; margin-top:4px; }
+  #keys { color:var(--muted); font-size:12px; margin-top:6px; }
+  #alarms div small { display:block; color:var(--text); opacity:.8; margin-top:2px; }
   #nudge { display:none; margin-top:12px; } #nudge.on { display:block; }
   #nudge .row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
   #nudge .btn { min-height:44px; justify-content:center; font-variant-numeric:tabular-nums; }
@@ -261,7 +270,9 @@
   <div class="brand" id="brand"><span class="wordmark">MADE</span><span class="robot-name" data-i="app"></span></div>
   <span class="status" id="status"><i></i><span id="conn"></span></span>
   <span class="status" id="atsnap"><i></i><span id="atsnapT"></span></span>
+  <span class="status" id="pcs" title="PC_SERVER on the controller"><i></i><span id="pcsT"></span></span>
   <span class="spacer"></span>
+  <button class="barbtn" id="b_runs" onclick="window.open('/runs','_blank')">Runs</button>
   <button class="barbtn" id="b_last" data-i="loadLast"></button>
   <button class="barbtn" id="b_log" aria-expanded="false" data-i="logBtn"></button>
   <div class="seg" id="mode" role="radiogroup">
@@ -324,6 +335,13 @@
           <button class="btn" data-n="0,0,0,-1">Z − (down)</button>
         </div>
         <div class="hint" id="nudgeOff"></div>
+        <div id="keys">Keys: arrows X/Y · PgUp/PgDn Z · Q/E rotate · 1 2 5 step · Enter next step · Space/Esc STOP</div>
+      </div>
+      <div id="screwp"><div class="hint" id="screwT"></div><div class="bar"><i id="screwB" style="width:0"></i></div></div>
+      <div id="corr">
+        <div class="hint">Saved corrections (average of the last runs, applied at the start of each run)</div>
+        <div class="vals" id="corrV">none</div>
+        <div class="row"><button class="btn" id="b_csave">Save this run's corrections</button><button class="btn" id="b_creset">Clear</button></div>
       </div>
       <label class="chk"><input type="checkbox" id="stepmode" checked><span data-i="stepMode"></span></label>
     </div>
@@ -635,7 +653,24 @@ function render() {
   else { cls = "warn"; title = t("actWait"); sub = t("actWaitSub"); }
   $("activity").className = "card " + cls;
   $("act_t").textContent = title; $("act_s").textContent = sub;
-  $("alarms").innerHTML = (s.alarms || []).map(a => `<div>${a}</div>`).join("");
+  const help = s.alarm_help || [];
+  $("alarms").innerHTML = (s.alarms || []).map(a => { const h = help.find(x => a.includes(x.code));
+    return `<div>${a}${h ? `<small>${h.what} ${h.todo}</small>` : ""}</div>`; }).join("");
+  const pc = s.pc_server;
+  $("pcs").style.display = s.connected && pc ? "" : "none";
+  if (pc) { $("pcs").className = "status " + (pc.status === "RUNNING" ? "ok" : pc.status === "PAUSED" ? "warn" : "stop");
+            $("pcsT").textContent = `PC_SERVER ${pc.status.toLowerCase()}${pc.line != null ? " · line " + pc.line : ""}`;
+            $("pcs").title = pc.status === "RUNNING" ? "Ready for commands" : pc.status === "PAUSED" ? "Paused (hold/stop): press Run on the tablet to continue"
+                           : "Not running: on the tablet RESET, PC_SERVER Go To Beginning, Run"; }
+  const sp = s.screw;
+  $("screwp").classList.toggle("on", !!sp && busy === "task");
+  if (sp) { $("screwB").style.width = `${100 * sp.step / sp.steps}%`;
+            $("screwT").textContent = `Screwing: turn ${sp.step} of ${sp.steps} · ${sp.deg || 0}° · down ${fmt(sp.down, 1)} of ${fmt(sp.down_total, 1)} mm${sp.done ? " · done" : ""}`; }
+  const cm = s.corr || {}, ck = Object.keys(cm);
+  $("corrV").textContent = ck.length ? ck.map(k => `${k}: X ${fmt(cm[k][0], 1)} · Y ${fmt(cm[k][1], 1)} · R ${fmt(cm[k][2], 1)}°`).join("   ") : "none";
+  $("b_csave").disabled = !!busy || !(s.task && s.task.steps && s.task.steps.some(x => x.state === "done"));
+  const pk = JSON.stringify([s.task && s.task.preview, s.grip_uv && s.grip_uv.map(v => Math.round(v))]);
+  if (pk !== window._pk) { window._pk = pk; if (last) draw(); }
   const alarmText = (s.alarms || []).join(" ");
   const lastLog = (s.log || []).slice(-1).join(" ");
   if (/SYST-320|Contact|collision|SRVO|INTP|escape/i.test(alarmText) || (!s.dry_run && /ERROR|timed out|No answer/i.test(lastLog))) recovering = true;
@@ -845,7 +880,21 @@ function draw() {
                           : `${i + 1}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)} mm`};
   });
   items.forEach(it => brackets(ctx, it.box, it.color, d));
-  if (chosen) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
+  if (chosen && !(S && S.task && S.task.preview)) { const [cx, cy] = P(chosen.u, chosen.v); reticle(ctx, cx, cy, d); }
+  const pv = S && S.task && S.task.preview;
+  if (pv) {                     // where the next step sends the jaws: centre + the two pads at the planned rotation
+    const [cx, cy] = P(pv.u, pv.v);
+    (pv.jaws || []).forEach(j => { const [a1, b1] = P(j[0], j[1]), [a2, b2] = P(j[2], j[3]);
+      haloStroke(ctx, 6, C.accent, d, () => { ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }); });
+    reticle(ctx, cx, cy, d, 1.2);
+    ctx.font = `700 ${14 * d}px Manrope, system-ui, sans-serif`; ctx.fillStyle = C.accent;
+    ctx.fillText(`next: ${pv.what} ${pv.part}  ${fmt(pv.x, 0)}, ${fmt(pv.y, 0)}  R ${fmt(pv.r, 0)}°`, cx + 30 * d, cy - 30 * d);
+  }
+  if (S && S.grip_uv) {         // where the jaws are now
+    const [gx, gy] = P(S.grip_uv[0], S.grip_uv[1]);
+    haloStroke(ctx, 2, C.ink, d, () => { ctx.beginPath(); ctx.arc(gx, gy, 7 * d, 0, 7); });
+    ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(gx, gy, 2.5 * d, 0, 7); ctx.fill();
+  }
   const avoid = [{x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
@@ -963,8 +1012,19 @@ async function stopSeq() {
 $("b_stop").onclick = stopSeq;
 document.addEventListener("keydown", ev => {
   if (ev.target.tagName === "INPUT") return;
-  if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); }
+  if (ev.key === "Escape" || ev.key === " ") { ev.preventDefault(); stopSeq(); return; }
+  if (["1", "2", "5"].includes(ev.key)) { nstep = +ev.key; showStep(); return; }
+  if (ev.key === "Enter" && $("b_next").classList.contains("on")) { ev.preventDefault(); $("b_next").click(); return; }
+  const map = {ArrowLeft:"-1,0,0", ArrowRight:"1,0,0", ArrowUp:"0,1,0", ArrowDown:"0,-1,0",
+               PageUp:"0,0,0,1", PageDown:"0,0,0,-1", q:"0,0,-2", e:"0,0,2"};
+  const k = map[ev.key];
+  if (k && $("nudge").classList.contains("on")) {
+    ev.preventDefault();
+    const b = document.querySelector(`#nudge [data-n="${k}"]`); if (b && !b.disabled) b.click();
+  }
 });
+$("b_csave").onclick = () => post("/api/corr/save").then(r => { if (r && !r.ok) alert(r.error); refreshStatus(); });
+$("b_creset").onclick = () => { if (confirm("Clear all saved corrections?")) post("/api/corr/reset").then(refreshStatus); };
 
 applyContrast(); applyCopy(); refreshStatus(); setInterval(refreshStatus, 1000);
 if (QS.get("log")) setLog(true);

@@ -49,6 +49,7 @@ class Commander:
         self.dry_run = dry_run
         self.log = log
         self.cancel = threading.Event()   # set it to stop a sequence after the current step
+        self.progress = None              # screwing progress, shown in the GUI
 
     def check_pose(self, pose):
         x, y, z = pose[:3]
@@ -302,13 +303,16 @@ class Commander:
         The first `catch_steps` turns stay at the same height (the thread has to catch before it pulls down)."""
         pose, _ = self.current() if not self.dry_run else ([0, 0, 0, 180, 0, 0], None)
         x, y, z, w, p, r = pose
+        self.progress = {"step": 0, "steps": steps, "z0": z, "down": 0.0, "down_total": down_mm * max(0, steps - catch_steps)}
         for i in range(steps):
             zt = z - down_mm * max(0, i + 1 - catch_steps)
+            self.progress.update(step=i + 1, down=round(z - zt, 1), deg=abs(step_deg) * (i + 1))
             self.send(LINEAR, [x, y, zt, w, p, ((r + step_deg + 180) % 360) - 180])
             self.send(OPEN)
             self.send(LINEAR, [x, y, zt, w, p, r])
             if i < steps - 1:
                 self.send(CLOSE)
+        self.progress["done"] = True
         self.send(LINEAR, [x, y, z + self.cfg["approach_mm"], w, p, r])
 
     def pick(self, x, y):

@@ -161,6 +161,34 @@ class Runner:
         except Exception as e:
             self.log(f"(could not save the nudge: {e})")
 
+    def peek(self, sid):
+        """Where step `sid` will send the jaws' centre (no robot move): {x, y, r, part, what} or None."""
+        keep = (self.focus, self.held, {k: list(v) for k, v in self.off.items()})
+        try:
+            if sid.startswith("hover_"):
+                name = sid.split("_", 1)[1]
+                d, r, _ = self._pick_target(name)
+                return {"x": d["x"], "y": d["y"], "r": r, "part": name, "what": "pick"}
+            if sid.startswith("grasp_"):
+                name = sid.split("_", 1)[1]
+                if not self.held:
+                    _, r0, _ = self._pick_target(name)
+                    self.held = (name, r0)
+                tg, r, _ = self._place_target(name)
+                return {"x": tg["x"], "y": tg["y"], "r": r, "part": "base" if name == "ring" else "base_ring", "what": "place"}
+            if sid in ("lower_ring", "screw"):
+                name = "ring" if sid == "lower_ring" else "hex"
+                if not self.held:
+                    return None
+                tg, r, _ = self._place_target(name)
+                return {"x": tg["x"], "y": tg["y"], "r": r, "part": "base" if name == "ring" else "base_ring", "what": "place"}
+        except Exception:
+            return None
+        finally:
+            self.focus, self.held = keep[0], keep[1]
+            self.off.clear(); self.off.update(keep[2])
+        return None
+
     def load_scene(self, last):
         sc = last["scene"]
         self.parts = {name: last["dets"][i] for name, i in sc["parts"].items()}

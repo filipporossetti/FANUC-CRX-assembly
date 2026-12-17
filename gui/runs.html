@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Runs · MADE cobot</title>
+<style>
+  :root { --text:#141c2b; --muted:#5b6474; --rule:#e3e6ec; --raised:#f2f4f7; --accent:#1532ef; --ok:#1a9a43; --stop:#c10015; --warn:#a35b00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 Manrope, system-ui, sans-serif; color:var(--text); background:#fff; display:grid; grid-template-columns:300px 1fr; height:100vh; }
+  #list { border-right:1px solid var(--rule); overflow:auto; }
+  #list h1 { font-size:18px; margin:16px; }
+  .run { display:block; width:100%; text-align:left; border:0; background:none; padding:10px 16px; border-top:1px solid var(--rule); cursor:pointer; font:inherit; color:inherit; }
+  .run:hover { background:var(--raised); } .run.sel { background:#e6eafe; }
+  .run b { display:block; font-variant-numeric:tabular-nums; } .run small { color:var(--muted); }
+  .run .fin { color:var(--ok); } .run .bad { color:var(--stop); }
+  #main { overflow:auto; padding:16px 24px; }
+  #cv { width:100%; max-width:1100px; border-radius:8px; background:var(--raised); display:block; }
+  table { border-collapse:collapse; margin-top:12px; font-variant-numeric:tabular-nums; font-size:14px; }
+  td, th { padding:4px 12px 4px 0; text-align:left; border-bottom:1px solid var(--rule); }
+  th { color:var(--muted); font-weight:600; }
+  h2 { font-size:16px; margin:20px 0 4px; }
+  pre { background:var(--raised); padding:12px; border-radius:8px; font-size:12px; max-height:320px; overflow:auto; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="list"><h1>Runs</h1><div id="runs" class="muted" style="padding:0 16px">loading…</div></div>
+<div id="main"><p class="muted">Pick a run on the left.</p></div>
+<script>
+const $ = id => document.getElementById(id);
+const f1 = v => v == null ? "—" : (+v).toFixed(1);
+async function list() {
+  const rs = await (await fetch("/api/runs")).json();
+  $("runs").innerHTML = rs.length ? "" : "No runs yet: they are saved from the next task run on.";
+  $("runs").classList.toggle("muted", !rs.length);
+  rs.forEach(r => {
+    const b = document.createElement("button"); b.className = "run";
+    const d = r.id.replace(/(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/, "$3/$2 $4:$5:$6");
+    const ok = (r.result || "").startsWith("finished");
+    b.innerHTML = `<b>${d}</b><small class="${ok ? "fin" : "bad"}">${r.result || ""}</small><br><small>${r.steps} steps · ${r.nudges} nudges</small>`;
+    b.onclick = () => { document.querySelectorAll(".run").forEach(x => x.classList.remove("sel")); b.classList.add("sel"); show(r.id); };
+    $("runs").appendChild(b);
+  });
+}
+async function show(id) {
+  const j = await (await fetch(`/api/runs/${id}`)).json();
+  const steps = j.events.filter(e => e.ev === "step"), nudges = j.events.filter(e => e.ev === "nudge");
+  const off = j.off || {};
+  $("main").innerHTML = `
+    <canvas id="cv"></canvas>
+    <p class="muted">Green: parts found · blue: where each step sent the jaws (number = step).</p>
+    <h2>Steps</h2>
+    <table><tr><th>#</th><th>time</th><th>step</th><th>target X</th><th>Y</th><th>R</th></tr>
+      ${steps.map((s, i) => `<tr><td>${i + 1}</td><td>${s.t}</td><td>${s.id}</td><td>${f1(s.target && s.target.x)}</td><td>${f1(s.target && s.target.y)}</td><td>${f1(s.target && s.target.r)}</td></tr>`).join("")}
+    </table>
+    <h2>Corrections at the end of the run</h2>
+    <table><tr><th>target</th><th>X</th><th>Y</th><th>R</th><th>Z</th></tr>
+      ${Object.entries(off).map(([k, v]) => `<tr><td>${k}</td><td>${f1(v[0])}</td><td>${f1(v[1])}</td><td>${f1(v[2])}</td><td>${f1(v[3])}</td></tr>`).join("") || "<tr><td colspan=5 class=muted>none</td></tr>"}
+    </table>
+    <p class="muted">${nudges.length} nudges in this run${j.saved_corr && Object.keys(j.saved_corr).length ? " · started with saved corrections" : ""}.</p>
+    <h2>Parts found</h2>
+    <table><tr><th>part</th><th>X</th><th>Y</th><th>angle</th><th>conf</th></tr>
+      ${(j.dets || []).filter(d => !d.ignored).map(d => `<tr><td>${d.cls}</td><td>${f1(d.x)}</td><td>${f1(d.y)}</td><td>${f1(d.angle)}</td><td>${(d.conf || 0).toFixed(2)}</td></tr>`).join("")}
+    </table>
+    <h2>Log</h2><pre>${(j.log || []).join("\n")}</pre>`;
+  const im = new Image();
+  im.onload = () => {
+    const cv = $("cv"), ctx = cv.getContext("2d");
+    cv.width = im.width; cv.height = im.height; ctx.drawImage(im, 0, 0);
+    const k = j.w ? im.width / j.w : 1;
+    ctx.lineWidth = 3; ctx.font = "700 22px Manrope, system-ui";
+    (j.dets || []).filter(d => !d.ignored && d.box).forEach(d => {
+      const [x, y, w, h] = d.box; ctx.strokeStyle = "#1a9a43"; ctx.strokeRect(x * k, y * k, w * k, h * k);
+      ctx.fillStyle = "#1a9a43"; ctx.fillText(d.cls, x * k, y * k - 6);
+    });
+    steps.forEach((s, i) => {
+      if (!s.target || s.target.u == null) return;
+      const u = s.target.u * k, v = s.target.v * k;
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(u, v, 10, 0, 7); ctx.stroke();
+      ctx.strokeStyle = "#1532ef"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u, v, 10, 0, 7); ctx.stroke();
+      ctx.fillStyle = "#1532ef"; ctx.fillText(String(i + 1), u + 14, v - 10);
+    });
+  };
+  im.onerror = () => { $("cv").outerHTML = '<p class="muted">No start photo for this run.</p>'; };
+  im.src = `/api/runs/${id}/img`;
+}
+list();
+</script>
+</body>
+</html>

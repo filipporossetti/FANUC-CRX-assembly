@@ -33,6 +33,39 @@ PAGE = (GUI / "index.html").read_bytes()
 STATIC = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png"}
 SNAPS = ROOT / "data" / "snaps"
 EXTSNAPS = ROOT / "data" / "extsnaps"
+RUNS = ROOT / "data" / "runs"
+
+# robot alarms in plain words: (what happened, what to do)
+ALARM_HELP = {
+    "SYST-320": ("The robot touched something and stopped (contact force over the limit).",
+                 "Check nothing is stuck, press RESET on the tablet, then Run PC_SERVER again."),
+    "SYST-321": ("Something is still pushing on the robot (contact force not released).",
+                 "Move the obstacle or the part away, then RESET."),
+    "SYST-329": ("The robot backed off after a contact (push to escape).", "Nothing to do if it is now free."),
+    "SYST-319": ("The program resumed by itself after a contact.", "Nothing to do."),
+    "SYST-325": ("The weight on the robot does not match the payload set.",
+                 "Re-identify the payload (Setup > UTool Payload Setup) and apply it to DCS."),
+    "SYST-348": ("Payload monitor: the measured weight differs from the payload set.",
+                 "Re-identify the payload and apply it to DCS."),
+    "MOTN-018": ("Position not reachable.", "The target is outside the robot's reach: nudge back or retake the photo."),
+    "MOTN-017": ("Limit error: a joint would go past its limit.", "RESET; turn the wrist back by hand (J6) and retry."),
+    "MOTN-023": ("Stopped near a singularity (wrist straight).", "RESET and move the robot a little away by hand."),
+    "SRVO-001": ("Operator panel E-stop pressed.", "Release the E-stop, then RESET."),
+    "SRVO-002": ("Tablet E-stop pressed.", "Release the E-stop on the tablet, then RESET."),
+    "INTP-":    ("The robot program stopped with an error.", "RESET, then PC_SERVER: Go To Beginning, Run."),
+    "PRIO-230": ("EtherNet/IP adapter warning (not used here).", "Ignore."),
+    "MOTN-056": ("Speed limited by the safety settings.", "Ignore."),
+}
+
+
+def alarm_help(alarms):
+    out = []
+    for a in alarms or []:
+        for code, (what, todo) in ALARM_HELP.items():
+            if code in a:
+                out.append({"code": code.rstrip("-"), "what": what, "todo": todo})
+                break
+    return out
 LOOKS = ROOT / "data" / "looks"       # wrist-camera pictures taken straight above a part   # every analysed frame of the external camera
 CAL_W = 1272  # width of the images the calibration was made on
 
@@ -142,7 +175,8 @@ class App:
         out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
                "detector": self.det_name, "task": self.task, "ext": self.ext is not None,
                "ext_ok": bool(self.ext and self.ext.ok), "at_view": self.at_view,
-               "task_missing": tasklib.missing_config(self.cmd.cfg)}
+               "task_missing": tasklib.missing_config(self.cmd.cfg),
+               "screw": self.cmd.progress, "corr": self.corr_mean()}
         try:
             txt = re.sub(r"<[^>]*>", "", self.robot.get("/md/curpos.dg").text)
             blk = txt.split("CURRENT WORLD POSITION:")[1]
@@ -170,11 +204,41 @@ class App:
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
             al = al.split("ERRACT.LS")[-1].splitlines()[1:]
             out["alarms"] = [re.sub(r'\s+', ' ', a.replace('"', '')).strip() for a in al if a.strip()][:4]
+            out["alarm_help"] = alarm_help(out["alarms"])
+            out["pc_server"] = self.pc_server()
+            # where the jaws are now, on the image (undo the jaw-offset compensation)
+            po = self.cmd.cfg.get("pad_offset")
+            gx, gy, gr = out["pose"]["X"], out["pose"]["Y"], out["pose"]["R"]
+            if po:
+                import math
+                ox, oy = po["xy"]
+                def rot(a):
+                    a = math.radians(a)
+                    return ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
+                (a1, b1), (a0, b0) = rot(gr), rot(po["r_cal"])
+                gx, gy = gx + (a1 - a0), gy + (b1 - b0)
+            out["grip_uv"] = self.to_image(gx, gy) if out["pose"]["Z"] < 400 else None
             out["connected"] = True
         except Exception as e:
             out["connected"] = False
             out["error"] = str(e).split("(Caused")[0][:160]
         return out
+
+    def pc_server(self):
+        """PC_SERVER state from the controller (cached 2 s): RUNNING / PAUSED / ABORTED and its line."""
+        now = time.time()
+        if now - getattr(self, "_pcs_t", 0) < 2 and getattr(self, "_pcs", None):
+            return self._pcs
+        try:
+            txt = re.sub(r"<[^>]*>", "", self.robot.get("/KCL/show%20tasks").text)
+            line = next((l for l in txt.splitlines() if "PC_SERVER" in l), "")
+            st = re.search(r"Status:\s*([A-Z]+)", line)
+            ln = re.search(r"Line:\s*(\d+)", line)
+            self._pcs = {"status": st.group(1) if st else "NOT LOADED", "line": int(ln.group(1)) if ln else None}
+        except Exception:
+            self._pcs = {"status": "?", "line": None}
+        self._pcs_t = now
+        return self._pcs
 
     # -- actions (one at a time, in a thread) ---------------------------------
     def run(self, name, fn):
@@ -370,6 +434,7 @@ class App:
             self._analyse(img, info, cal, k, ext, quiet, colour)
 
     def _analyse(self, img, info, cal, k, ext, quiet, colour=None):
+        self.an = (cal, k, ext)          # kept to draw robot targets back on this image
         gray = np.array(img)
         preview = img.width < 600
         dets, scene = [], None
@@ -557,6 +622,103 @@ class App:
         if back:
             self.cmd.goto_home()
 
+    # -- robot -> image, previews, corrections, run history --------------------
+    def to_image(self, x, y, cls=None):
+        """Image pixel (u, v) of robot point (x, y) at the height of part `cls` (inverse of locate)."""
+        if not getattr(self, "an", None):
+            return None
+        cal, k, ext = self.an
+        if ext and cls:
+            hh = (self.cmd.cfg["extcam"].get("h") or {}).get(cls, 0)
+            if hh:
+                C = self.ext_c
+                f = (C[2] - hh) / C[2]
+                x, y = C[0] + (x - C[0]) / f, C[1] + (y - C[1]) / f
+        want = np.array([x, y], float)
+        uv = np.array([480.0, 270.0]) if not self.last else np.array([self.last.get("w", 960) / 2, self.last.get("h", 540) / 2])
+        for _ in range(30):
+            f0 = np.array(cal.to_robot(uv[0] * k, uv[1] * k))
+            J = np.column_stack([(np.array(cal.to_robot((uv[0] + 1) * k, uv[1] * k)) - f0),
+                                 (np.array(cal.to_robot(uv[0] * k, (uv[1] + 1) * k)) - f0)])
+            try:
+                step = np.linalg.solve(J, want - f0)
+            except np.linalg.LinAlgError:
+                return None
+            uv = uv + step
+            if np.abs(step).max() < 0.05:
+                break
+        return [float(uv[0]), float(uv[1])]
+
+    def preview(self, sid):
+        """Where the next step sends the jaws, drawn on the image: centre + the two jaw pads at the planned R."""
+        rn = getattr(self, "runner", None)
+        pv = rn.peek(sid) if rn else None
+        if not pv:
+            return None
+        cls = pv["part"]
+        c = self.to_image(pv["x"], pv["y"], cls)
+        if not c:
+            return None
+        n = np.radians(pv["r"] - self.cmd.cfg["task"]["jaw_r0"])      # jaw closing direction, robot frame
+        nx, ny, tx, ty = np.cos(n), np.sin(n), -np.sin(n), np.cos(n)
+        rad = {"ring": 19, "hex": 16, "base": 22, "base_ring": 22}.get(cls, 18)
+        jaws = []
+        for sgn in (1, -1):
+            cx, cy = pv["x"] + sgn * rad * nx, pv["y"] + sgn * rad * ny
+            a = self.to_image(cx + 9 * tx, cy + 9 * ty, cls); b = self.to_image(cx - 9 * tx, cy - 9 * ty, cls)
+            if a and b:
+                jaws.append(a + b)
+        return {**pv, "u": c[0], "v": c[1], "jaws": jaws}
+
+    def _set_preview(self):
+        try:
+            tk = self.task
+            if tk and 0 <= tk.get("i", -1) < len(tk["steps"]):
+                tk["preview"] = self.preview(tk["steps"][tk["i"]]["id"])
+            elif tk:
+                tk["preview"] = None
+        except Exception as e:
+            self.log(f"(preview failed: {e})")
+
+    CORR = ROOT / "data" / "corrections.json"
+
+    def corr_load(self):
+        try:
+            return json.loads(self.CORR.read_text())
+        except Exception:
+            return {}
+
+    def corr_mean(self):
+        return {k: [float(np.mean([r[i] for r in v])) for i in range(4)] for k, v in self.corr_load().items() if v}
+
+    def corr_save_run(self):
+        rn = getattr(self, "runner", None)
+        if not rn or not rn.off:
+            return {"ok": False, "error": "No corrections in this run."}
+        d = self.corr_load()
+        for k, v in rn.off.items():
+            d.setdefault(k, []).append([float(x) for x in (list(v) + [0, 0, 0, 0])[:4]])
+            d[k] = d[k][-10:]                       # the last 10 runs
+        self.CORR.write_text(json.dumps(d, indent=1))
+        self.log("saved corrections: " + ", ".join(f"{k} X{v[0]:+.1f} Y{v[1]:+.1f} R{v[2]:+.1f}" for k, v in rn.off.items()))
+        return {"ok": True, "corr": self.corr_mean()}
+
+    def run_record(self, ev, **kw):
+        r = getattr(self, "run_rec", None)
+        if r is not None:
+            r["events"].append({"t": time.strftime("%H:%M:%S"), "ev": ev, **kw})
+
+    def run_save(self):
+        r = getattr(self, "run_rec", None)
+        if r is None:
+            return
+        try:
+            r["off"] = {k: list(v) for k, v in (self.runner.off if self.runner else {}).items()}
+            r["log"] = [l for l in self.logs if l[:8] >= r["start"]]
+            (RUNS / r["id"] / "run.json").write_text(json.dumps(r, indent=1, default=float))
+        except Exception as e:
+            self.log(f"(could not save the run: {e})")
+
     def run_task(self, step_mode):
         cfg = self.cmd.cfg
         if self.cmd.dry_run and tasklib.missing_config(cfg):
@@ -568,9 +730,45 @@ class App:
         if self.ext is not None and self._at_view():
             self.grab_ext()          # keep the photo the task starts from (data/wristcam), to check positions afterwards
         runner.load_scene(self.last)
+        cm = self.corr_mean()
+        if cm:
+            runner.off = {k: list(v) for k, v in cm.items()}
+            self.log("using saved corrections: " + ", ".join(f"{k} X{v[0]:+.1f} Y{v[1]:+.1f} R{v[2]:+.1f}" for k, v in cm.items()))
+        self.cmd.progress = None
+        # run history: start photo, detections, every step target, corrections, log
+        rid = time.strftime("%Y%m%d_%H%M%S")
+        (RUNS / rid).mkdir(parents=True, exist_ok=True)
+        try:
+            import cv2
+            fr = self.ext.latest(2) if self.ext is not None else None
+            if fr is not None:
+                cv2.imwrite(str(RUNS / rid / "start.jpg"), fr, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        except Exception:
+            pass
+        self.run_rec = {"id": rid, "start": time.strftime("%H:%M:%S"), "step_mode": step_mode,
+                        "w": (self.last or {}).get("w"), "h": (self.last or {}).get("h"),
+                        "dets": [{k: v for k, v in d.items() if k in ("cls", "box", "u", "v", "x", "y", "angle", "conf", "ignored")}
+                                 for d in (self.last or {}).get("dets", [])],
+                        "scene": (self.last or {}).get("scene"), "saved_corr": cm, "events": [], "result": "running"}
         steps = self.task["steps"]
+        try:
+            self._task_loop(runner, steps, step_mode)
+            self.run_rec["result"] = "finished"
+        except Exception as e:
+            self.run_rec["result"] = f"failed: {e}"
+            raise
+        finally:
+            self.task["preview"] = None
+            self.run_save()
+        if not self._at_view():
+            self.cmd.goto_home()
+
+    def _task_loop(self, runner, steps, step_mode):
         for i, s in enumerate(steps):
             self.task["i"] = i
+            self._set_preview()
+            pv = self.task.get("preview")
+            self.run_record("step", id=s["id"], target=({k: pv[k] for k in ("x", "y", "r", "u", "v", "what", "part")} if pv else None))
             if step_mode:
                 self.task["waiting"] = True
                 self.task_go.clear()
@@ -589,8 +787,6 @@ class App:
             s["state"] = "done"
         self.task["i"] = len(steps)
         self.log("task finished")
-        if not self._at_view():
-            self.cmd.goto_home()
 
     def pick(self, x, y, back):
         self.log(f"pick at X={x:.1f} Y={y:.1f}")
@@ -670,7 +866,15 @@ class App:
                 self.runner.nudge(dx, dy, dr, dz)
             except Exception as e:
                 return {"ok": False, "error": str(e)}
+            self.run_record("nudge", target=self.runner.focus, dx=dx, dy=dy, dr=dr, dz=dz)
+            self._set_preview()
             return {"ok": True, "off": self.runner.off}
+        if path == "/api/corr/save":
+            return self.corr_save_run()
+        if path == "/api/corr/reset":
+            self.CORR.write_text("{}")
+            self.log("saved corrections cleared")
+            return {"ok": True}
         if path == "/api/pick" and "i" in body:
             return self.run("pick", lambda: self.pick_part(int(body["i"]), bool(body.get("back"))))
         if path == "/api/pick":
@@ -733,6 +937,25 @@ def serve(app, port):
                 return self._send(200, app.status())
             if self.path == "/api/last":
                 return self._send(200, app.last or {})
+            if self.path == "/runs":
+                return self._send(200, (GUI / "runs.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path == "/api/runs":
+                out = []
+                for d in sorted(RUNS.glob("*/run.json"), reverse=True)[:60]:
+                    try:
+                        j = json.loads(d.read_text())
+                        out.append({"id": j["id"], "result": j.get("result"), "off": j.get("off"),
+                                    "steps": sum(1 for e in j["events"] if e["ev"] == "step"),
+                                    "nudges": sum(1 for e in j["events"] if e["ev"] == "nudge")})
+                    except Exception:
+                        pass
+                return self._send(200, out)
+            m = re.fullmatch(r"/api/runs/(\d{8}_\d{6})(/img)?", self.path)
+            if m:
+                p = RUNS / m.group(1) / ("start.jpg" if m.group(2) else "run.json")
+                if not p.is_file():
+                    return self._send(404, {"error": "no such run"})
+                return self._send(200, p.read_bytes(), "image/jpeg" if m.group(2) else "application/json")
             if self.path == "/label":
                 return self._send(200, (GUI / "label.html").read_bytes(), "text/html; charset=utf-8")
             if self.path.startswith("/api/label/"):
