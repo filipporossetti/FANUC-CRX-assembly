@@ -99,8 +99,6 @@ class App:
             self.cal_ext = Calib.load(ROOT / ex["calib"])
             self.ext_c = np.array(ex["cam"], float)
         self.alock = threading.Lock()
-        if self.ext is not None:
-            threading.Thread(target=self._watch, daemon=True).start()
         self.det = Detector(model)
         self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
@@ -109,6 +107,8 @@ class App:
         self.img_seq = 0              # bumped on every new image: the page reloads when it changes
         self.task = None              # {"steps": [...], "i": current, "step_mode", "waiting", "error"}
         self.task_go = threading.Event()
+        if self.ext is not None:     # start watching only once everything above exists
+            threading.Thread(target=self._watch, daemon=True).start()
 
     def log(self, msg):
         line = time.strftime("%H:%M:%S ") + str(msg)
