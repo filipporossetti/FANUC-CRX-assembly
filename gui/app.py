@@ -186,14 +186,13 @@ class App:
 
     def _watch(self):
         """The fixed camera watches the table all the time: detect the parts about once a second.
-        During the task, stop the robot if a part it needs disappears (unless the arm is hiding it)."""
+        (The automatic stop when a part disappeared was removed on 2026-12-17: it stopped the robot by mistake.)"""
         while True:
             time.sleep(0.8)
             if self.busy in ("snap", "image"):
                 continue
             try:
                 self.grab_ext(save=False)
-                self._guard()
             except Exception as e:
                 self.log(f"(camera watch: {e})")
                 time.sleep(2)
