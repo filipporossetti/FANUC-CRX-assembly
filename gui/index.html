@@ -199,6 +199,22 @@
   #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
   #robot3d { width:100%; height:300px; background:var(--surface, #f3f4f7); border-radius:8px; margin-top:var(--sp-2); overflow:hidden; cursor:grab; }
   #robot3d canvas { display:block; }
+  #robot3d { height:360px; }
+  .jtag { font:600 11px/14px Manrope, system-ui, sans-serif; color:var(--text); background:rgba(255,255,255,.88);
+          border:1px solid var(--edge, #d5d9e1); border-radius:6px; padding:1px 5px; white-space:nowrap;
+          font-variant-numeric:tabular-nums; }
+  .jtag span { color:var(--accent); margin-right:4px; }
+  /* image: only warnings on top of it; the parts list card is replaced by the table under the image */
+  #m_time, #m_det, #m_scene, #legend { display:none !important; }
+  #m_count:not(.warn) { display:none !important; }
+  #duo { display:none !important; }
+  #ptab { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #ptab th { text-align:left; font-size:13px; font-weight:500; color:var(--muted); padding:4px 8px; }
+  #ptab td { padding:8px; font-size:16px; border-top:1px solid var(--edge, #e3e6ec); }
+  #ptab td.n { text-align:right; font-weight:700; }
+  #ptab tr.sel td { background:var(--accent-soft); }
+  #ptab tr.out td { color:var(--muted); }
+  #ptab tr[data-n] { cursor:pointer; }
   .sub { margin:var(--sp-3) 0 var(--sp-2); font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .turns { margin-top:var(--sp-2); color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
   .kv { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-3) var(--sp-4); }
@@ -301,7 +317,7 @@
     <div id="target">
       <canvas id="zoom" width="192" height="192"></canvas>
       <div>
-        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div></div>
+        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div><div><span class="caption">R</span><b id="tr">—</b></div></div>
         <div class="tags" id="tags"></div>
       </div>
       <div id="others"></div>
@@ -826,7 +842,9 @@ function draw() {
   const avoid = [{x:0, y:0, w:cv.width * .45, h:56 * d}, {x:cv.width * .5, y:cv.height - 56 * d, w:cv.width * .5, h:56 * d}];
   placeLabels(ctx, items, d, avoid);
   $("m_time").textContent = (last.time || "").replace(/\s+/g, " ");
-  $("m_count").textContent = (S && S.ext && !S.at_view) ? t("notView") : t("parts")(last.dets.length);
+  const nv = S && S.ext && !S.at_view;
+  $("m_count").textContent = nv ? t("notView") : t("parts")(last.dets.length);
+  $("m_count").classList.toggle("warn", !!nv);
   const sc = last.scene;
   $("m_scene").style.display = sc ? "" : "none";
   if (sc) { $("m_scene").textContent = t("scene")[sc.scene] || sc.scene; $("m_scene").title = sc.message;
@@ -851,17 +869,21 @@ function showTarget() {
   const tags = [];
   $("target").classList.toggle("on", !!last);
   if (!chosen) {
-    $("tx").innerHTML = "—"; $("ty").innerHTML = "—";
+    $("tx").innerHTML = "—"; $("ty").innerHTML = "—"; $("tr").innerHTML = "—";
     $("pickSub").textContent = t("pFirst");
   } else {
-    $("tx").innerHTML = `${fmt(chosen.x)}<small>mm</small>`; $("ty").innerHTML = `${fmt(chosen.y)}<small>mm</small>`;
+    $("tx").innerHTML = `${fmt(chosen.x, 1)}<small>mm</small>`; $("ty").innerHTML = `${fmt(chosen.y, 1)}<small>mm</small>`;
+    $("tr").innerHTML = chosen.angle != null ? `${fmt(chosen.angle, 1)}<small>°</small>` : "—";
     tags.push(chosen.manual ? `<span class="tag">${t("tClicked")}</span>` : `<span class="tag ok">${t("tDetected")}</span>`);
     tags.push(chosen.in_box ? `<span class="tag ok">${t("tIn")}</span>` : `<span class="tag stop">${t("tOut")}</span>`);
     if (last.preview) tags.push(`<span class="tag warn">${t("tPreview")}</span>`);
     $("pickSub").textContent = chosen.in_box ? t("pAt")(fmt(chosen.x, 0), fmt(chosen.y, 0)) : t("pOut");
   }
   $("tags").innerHTML = tags.join("");
-  $("others").innerHTML = "";
+  const dets = last ? last.dets.filter(d => !d.ignored) : [];
+  $("others").innerHTML = dets.length ? `<table id="ptab"><tr><th>${lang === "it" ? "Pezzo" : "Part"}</th><th style="text-align:right">X mm</th><th style="text-align:right">Y mm</th><th style="text-align:right">R °</th><th></th></tr>` +
+    dets.map(d => `<tr data-n="${last.dets.indexOf(d)}" class="${chosen === d ? "sel" : ""} ${d.in_box ? "" : "out"}"><td>${d.cls ? (t("cls")[d.cls] || d.cls) : "—"}</td><td class="n">${fmt(d.x, 1)}</td><td class="n">${fmt(d.y, 1)}</td><td class="n">${d.angle != null ? fmt(d.angle, 1) : "—"}</td><td>${d.in_box ? "" : t("tOut")}</td></tr>`).join("") + "</table>" : "";
+  $("others").querySelectorAll("tr[data-n]").forEach(r => r.onclick = () => { chosen = last.dets[+r.dataset.n]; draw(); render(); });
   renderParts();
   nextStep();
 }

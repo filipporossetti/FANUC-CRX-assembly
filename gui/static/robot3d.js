@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { STLLoader } from "./three/STLLoader.js";
 import { OrbitControls } from "./three/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "./three/CSS2DRenderer.js";
 
 const CHAIN = [  // [origin xyz (m), axis] per joint, parent -> child
   [[0, 0, 0.1277], [0, 0, 1]],
@@ -23,13 +24,19 @@ export function mount(el) {
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   renderer.setSize(W(), H());
   el.appendChild(renderer.domElement);
+  el.style.position = "relative";
+  const labels = new CSS2DRenderer();
+  labels.setSize(W(), H());
+  Object.assign(labels.domElement.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+  el.appendChild(labels.domElement);
 
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(35, W() / H(), 0.05, 20);
+  const tags = [];
   cam.up.set(0, 0, 1);
-  cam.position.set(2.3, 1.25, 1.9);
+  cam.position.set(2.55, 1.35, 2.05);
   const ctl = new OrbitControls(cam, renderer.domElement);
-  ctl.target.set(0, -0.4, 0.6);
+  ctl.target.set(0, -0.4, 0.65);
   ctl.enableDamping = true;
   ctl.update();
 
@@ -71,6 +78,15 @@ export function mount(el) {
     pos.add(j);
     parent.add(pos);
     joints.push(j);
+    const w = document.createElement("div");
+    const d = document.createElement("div");
+    w.appendChild(d);
+    d.className = "jtag";
+    d.style.transform = ["translate(16px,6px)", "translate(16px,-14px)", "translate(16px,-8px)",
+                         "translate(-75%,16px)", "translate(16px,-26px)", "translate(16px,8px)"][joints.length - 1];
+    const tag = new CSS2DObject(w);
+    j.add(tag);
+    tags.push(d);
     parent = j;
   });
 
@@ -107,16 +123,17 @@ export function mount(el) {
     const r = js.map(v => v * Math.PI / 180);
     const q = [r[0], r[1], r[1] + r[2], r[3], r[4], r[5]];
     joints.forEach((j, i) => j.quaternion.setFromAxisAngle(j.userData.axis, q[i]));
+    tags.forEach((d, i) => { d.innerHTML = `<span>J${i + 1}</span>${js[i].toFixed(1)}°`; });
     dirty = true;
   }
   ctl.addEventListener("change", () => { dirty = true; });
   new ResizeObserver(() => {
-    renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); dirty = true;
+    renderer.setSize(W(), H()); labels.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); dirty = true;
   }).observe(el);
   (function loop() {
     requestAnimationFrame(loop);
     ctl.update();
-    if (dirty) { renderer.render(scene, cam); dirty = false; }
+    if (dirty) { renderer.render(scene, cam); labels.render(scene, cam); dirty = false; }
   })();
   return { set };
 }
