@@ -557,6 +557,8 @@ class App:
         runner = tasklib.Runner(self.cmd, self._snap_for_task, self.log, cfg)
         runner.look_fn = self.look_at if self.look_cal is not None else None
         self.runner = runner
+        if self.ext is not None and self._at_view():
+            self.grab_ext()          # keep the photo the task starts from (data/wristcam), to check positions afterwards
         runner.load_scene(self.last)
         steps = self.task["steps"]
         for i, s in enumerate(steps):

@@ -310,17 +310,19 @@ class Runner:
             s = t.get("screw") or {}
             # lower the held hexagon to a few mm above its estimated rest on the thread
             tg, r, z = self._place_target("hex")
-            clear = s.get("drop_mm", 3)
-            self.log(f"screw: lower the hexagon to Z={z + clear:.1f}")
+            ins = float(s.get("insert_mm") or 0)
+            # insert_mm > 0: push the held hexagon that far below its rest height, into the thread entry
+            clear = -ins if ins > 0 else s.get("drop_mm", 3)
+            self.log(f"screw: lower the hexagon to Z={z + clear:.1f}" + (f" ({ins:.0f} mm into the thread, held)" if ins > 0 else ""))
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], z + clear, r))
             step = s.get("step_deg", 60)
             if s.get("pitch"):
                 import math
                 per = s["pitch"] * abs(step) / 360.0               # follow the thread down (either turn direction)
-                down = s.get("total_down", 10)
+                down = s.get("total_down", 10) - ins
                 # the pad tips must stay above the ring top, or the jaws hit the ring
                 hx = t["parts"]["hex"]
-                tips_now = t["seat"]["hex"] + hx["grip"] - t.get("pad_half", 10)
+                tips_now = t["seat"]["hex"] + hx["grip"] - t.get("pad_half", 10) - ins
                 room = tips_now - s.get("ring_top", 30) - s.get("tip_clear", 1)
                 if room < down:
                     self.log(f"screw: only {max(room, 0):.1f} of {down} mm possible before the pads reach the ring top")
@@ -339,8 +341,9 @@ class Runner:
                 n = catch + math.ceil(down / per)
             self.log(f"screw: {n} turns of {step} deg in all: {catch} at the same height to catch the thread, then down {per:.2f} mm each")
             # let go so the hexagon drops onto the thread by itself and finds its real height, then grip again
-            c.send(OPEN)
-            c.send(CLOSE)
+            if ins <= 0:
+                c.send(OPEN)
+                c.send(CLOSE)
             c.screw(step, n, per, catch)
             self.held = None
         elif sid.startswith("photo_check_"):
