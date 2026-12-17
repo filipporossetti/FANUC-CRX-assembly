@@ -12,9 +12,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 import os
-# Which photo set the label page works on: "ext" (fixed external camera, default) or "robot" (wrist camera)
-SET = os.environ.get("MADE_LABELS", "ext")
-if SET == "ext":
+# Which photo set the label page works on: "wrist" (USB camera on the wrist, at home; default),
+# "ext" (the old fixed external camera) or "robot" (the old iRVision camera)
+SET = os.environ.get("MADE_LABELS", "wrist")
+if SET == "wrist":
+    SNAPS = ROOT / "data" / "wristcam"
+    LABELS = ROOT / "data" / "labels_wrist"
+elif SET == "ext":
     SNAPS = ROOT / "data" / "extcam"
     LABELS = ROOT / "data" / "labels_ext"
 else:
@@ -27,6 +31,8 @@ FIRST_WIDE = "20261211_172341"      # first photo taken from the wide snap pose
 
 def photos():
     """Photos of the current set, oldest first."""
+    if SET == "wrist":
+        return sorted(p.stem for p in SNAPS.glob("2*.png"))
     if SET == "ext":
         return sorted(p.stem for p in SNAPS.glob("frame_*.png"))
     return sorted(p.stem for p in SNAPS.glob("2*.png") if p.stem[:8].isdigit() and p.stem >= FIRST_WIDE)

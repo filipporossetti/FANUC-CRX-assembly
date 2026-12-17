@@ -314,8 +314,12 @@ class App:
         if f is None:
             raise RuntimeError("No image from the external camera. Is it plugged in (and the viewer window closed)?")
         if save:
-            EXTSNAPS.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(EXTSNAPS / time.strftime("%Y%m%d_%H%M%S.png")), f)
+            ex = self.cmd.cfg.get("extcam") or {}
+            folder = ROOT / "data" / "wristcam" if ex.get("mode") == "wrist" else EXTSNAPS
+            folder.mkdir(parents=True, exist_ok=True)
+            name = time.strftime("%Y%m%d_%H%M%S.png")
+            cv2.imwrite(str(folder / name), f)
+            self.log(f"photo saved: {folder.name}/{name} ({len(list(folder.glob('2*.png')))} in total)")
         from PIL import Image
         img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
         self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "external camera"},
