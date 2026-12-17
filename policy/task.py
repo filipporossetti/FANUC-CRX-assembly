@@ -332,6 +332,8 @@ class Runner:
                 per, n = 0.0, s.get("steps", 3)                     # pitch unknown: turn in place
             catch = int(s.get("catch_steps", 0))
             per *= s.get("follow", 1.0)        # go down a bit slower than the thread: never push on it
+            if s.get("down_per_step") and down > 0:
+                per = float(s["down_per_step"])  # fixed descent per turn step (operator 2026-12-17: 3 mm)
             if per > 0:
                 # the catch turns stay at the same height: add enough turns after them to cover the whole depth
                 n = catch + math.ceil(down / per)
