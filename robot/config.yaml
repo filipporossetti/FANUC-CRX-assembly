@@ -61,3 +61,15 @@ extcam:
   calib: data/extcam/calib_ext.json
   cam: [-831, -582, 581]  # camera centre: robot X, Y, height above the table (mm)
   h: {ring: 10, hex: 15, base: 21, base_ring: 25, assembled: 30}   # base was 12: picks 2026-12-17 needed X -14 mm at X 106 -> +9 mm   # height of the point the detector locates (mm): about mid-height; to tune on the first picks
+
+# Wrist camera "look from straight above" (two-camera mode): the photo pose's orientation, at Z look.z,
+# shifted by `offset` so the target is in the middle of the image. Calibrated with the table holes
+# (tools/look_calibrate.py -> data/calib_look.json, pixel -> table XY at pose `ref`).
+look:
+  z: 600
+  offset: [76.8, -218.2]   # pose XY minus the table point at the image centre (refined by the calibration)
+  box_x: [-700, 700]       # allowed pose X/Y for look poses (the tool point is high above the table there)
+  box_y: [-1150, -250]
+  calib: data/calib_look.json
+  model: data/models/parts3.pt   # YOLO trained on the wrist camera's pictures
+  use: [ring, base, hex]   # parts the task looks at with the wrist camera before working on them

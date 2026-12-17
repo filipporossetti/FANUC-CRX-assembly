@@ -115,6 +115,20 @@ class Runner:
         self.held = None       # (name, R used to grip)
         self.off = {}          # target name -> [dx, dy, dr] nudged by the operator while hovering
         self.focus = None      # target the gripper is currently aligned on (for nudges)
+        self.look_fn = None    # wrist camera straight above a part: (name, x, y) -> {x, y, angle, period} or None
+        self.looked = set()
+
+    def _look(self, key):
+        """Refine a part's position with the wrist camera (once per part)."""
+        use = (self.cfg.get("look") or {}).get("use") or []
+        name = "base" if key in ("base", "base_ring") else key
+        if not self.look_fn or name not in use or key in self.looked or key not in self.parts:
+            return
+        d = self.parts[key]
+        r = self.look_fn(key, d["x"], d["y"])
+        self.looked.add(key)
+        if r:
+            self.parts[key] = {**d, **r}
 
     def _apply(self, key, x, y, r):
         dx, dy, dr = self.off.get(key, (0.0, 0.0, 0.0, 0.0))[:3]
@@ -203,6 +217,9 @@ class Runner:
         if sid in ("hover_ring", "hover_hex"):
             # straight from where the gripper is to just above the part (pad tips 5 mm above its top)
             name = sid.split("_")[1]
+            # two cameras: look straight down at the part, and at where it goes, before touching anything
+            self._look(name)
+            self._look("base_ring" if "base_ring" in self.parts else "base")
             d, r, z = self._pick_target(name)
             zh = max(z0 + t["parts"][name]["height"] + t.get("pad_half", 10) + 5, z)
             self.log(f"{sid}: X={d['x']:.1f} Y={d['y']:.1f} part angle={d.get('angle')} -> R={r:.1f}, Z={zh:.1f}")

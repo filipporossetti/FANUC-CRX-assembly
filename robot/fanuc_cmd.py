@@ -52,8 +52,10 @@ class Commander:
 
     def check_pose(self, pose):
         x, y, z = pose[:3]
+        lk = self.cfg.get("look") or {}
+        high = lk and z >= lk["z"] - 5          # wrist-camera look poses: high above the table, own box
         for v, key, name in ((x, "work_x", "X"), (y, "work_y", "Y"), (z, "work_z", "Z")):
-            lo, hi = self.cfg[key]
+            lo, hi = (lk.get("box_" + name.lower(), self.cfg[key]) if high and name != "Z" else self.cfg[key])
             if not lo <= v <= hi:
                 raise ValueError(f"{name}={v:.1f} is outside the work box {key}={self.cfg[key]}")
 
@@ -202,6 +204,31 @@ class Commander:
     def goto_work(self):
         """Gripper vertical above the table, wrist in the middle of its range."""
         self.move_joints(self.cfg["work_joints"])
+
+    # -- wrist camera straight above a point --------------------------------
+    def look_pose(self, x, y):
+        """Pose that puts the wrist camera straight above table point (x, y): the photo pose's
+        orientation, lowered to look.z, shifted so (x, y) is in the middle of the image."""
+        lk, sp = self.cfg["look"], self.cfg["snap_pose"]
+        return [x + lk["offset"][0], y + lk["offset"][1], lk["z"]] + list(sp[3:])
+
+    def at_look_orientation(self, pose):
+        sp = self.cfg["snap_pose"]
+        return pose[2] > 400 and all(abs(((pose[k] - sp[k]) + 180) % 360 - 180) < 5 for k in (3, 4, 5))
+
+    def goto_look(self, x, y):
+        """Wrist camera straight above (x, y). From the gripper-down work: lift, joint move to the
+        photo pose, then a straight move (same orientation) to the look pose."""
+        target = self.look_pose(x, y)
+        self.check_pose(target)
+        if not self.dry_run:
+            pose, _ = self.current()
+            if not self.at_look_orientation(pose):
+                if pose[2] < 40:
+                    self.send(LINEAR, [pose[0], pose[1], 100.0] + pose[3:])
+                self.move_joints(self.cfg["snap_joints"])
+        self.send(LINEAR, target)
+        return target
 
     def goto_home(self):
         """The standard pose. With the fixed external camera: the work pose (centre of the table,

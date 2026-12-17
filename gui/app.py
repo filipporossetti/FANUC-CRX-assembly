@@ -32,7 +32,8 @@ GUI = Path(__file__).resolve().parent
 PAGE = (GUI / "index.html").read_bytes()
 STATIC = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png"}
 SNAPS = ROOT / "data" / "snaps"
-EXTSNAPS = ROOT / "data" / "extsnaps"   # every analysed frame of the external camera
+EXTSNAPS = ROOT / "data" / "extsnaps"
+LOOKS = ROOT / "data" / "looks"       # wrist-camera pictures taken straight above a part   # every analysed frame of the external camera
 CAL_W = 1272  # width of the images the calibration was made on
 
 
@@ -108,6 +109,15 @@ class App:
             self.cal_ext = Calib.load(ROOT / ex["calib"])
             self.ext_c = np.array(ex["cam"], float)
         self.alock = threading.Lock()
+        # two-camera mode: the wrist camera looks straight down at a part before the robot works on it
+        lk = self.cmd.cfg.get("look") or {}
+        self.look_cal = self.look_model = None
+        if lk.get("use") and (ROOT / lk["calib"]).exists():
+            d = json.loads((ROOT / lk["calib"]).read_text())
+            self.look_cal = Calib(d["H"], d.get("z", 0), 0, d.get("corr"), d.get("norm"))
+            self.look_ref = d["ref_pose"]
+            from ultralytics import YOLO
+            self.look_model = YOLO(str(ROOT / lk.get("model", "data/models/parts3.pt")))
         self.det = Detector(model)
         self.det_name = Path(model).stem if model else "blob"
         self.busy = None              # name of the running action
@@ -418,6 +428,61 @@ class App:
         self.cmd.snap()
         self.grab(None if self.cmd.dry_run else before)
 
+    def look_at(self, name, x, y):
+        """Wrist camera straight above (x, y): find the part there and return its exact centre and
+        rotation, or None. Seen from straight above, the centre does not depend on the part's height."""
+        if self.look_cal is None:
+            return None
+        import orient
+        from detect import parts
+        from PIL import Image
+        pose = self.cmd.goto_look(x, y)
+        if self.cmd.dry_run:
+            self.log(f"[dry run] look at the {name} with the wrist camera")
+            return None
+        time.sleep(0.4)
+        before = self.robot.status().get("ustick")
+        self.cmd.snap()
+        info = self.robot.wait_new_snap(before, timeout=40)
+        if info is None:
+            self.log(f"look {name}: no picture from the wrist camera, keeping the fixed camera's position")
+            return None
+        img = self.robot.image(info)
+        if 600 < img.width < 1000:
+            img = img.resize((img.width * 2, img.height * 2), Image.BICUBIC)
+        LOOKS.mkdir(parents=True, exist_ok=True)
+        img.save(LOOKS / time.strftime(f"%Y%m%d_%H%M%S_{name}.png"))
+        gray = np.array(img)
+        k = CAL_W / img.width
+        shift = np.array(pose[:2]) - np.array(self.look_ref[:2])
+        cls = "base" if name in ("base", "base_ring", "assembled") else name
+        to_xy = lambda u, v: np.array(self.look_cal.to_robot(u * k, v * k)) + shift
+        best = None
+        for d in parts(self.look_model, gray, keep=0.2):
+            bx, by, bw, bh = d["box"]
+            p = to_xy(bx + bw / 2, by + bh / 2)
+            dist = float(np.hypot(*(p - [x, y])))
+            score = dist - (40 if d["cls"] == cls else 0)
+            if dist < 80 and (best is None or score < best[0]):
+                best = (score, d)
+        if best is None:
+            self.log(f"look {name}: not found under the wrist camera, keeping the fixed camera's position")
+            return None
+        d = best[1]
+        o = orient.orient(gray, d["box"], cls)
+        bx, by, bw, bh = d["box"]
+        u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
+        X, Y = to_xy(u, v)
+        out = {"x": float(X), "y": float(Y)}
+        if o:
+            a = np.radians(o[2])
+            X2, Y2 = to_xy(u + 20 * np.cos(a), v + 20 * np.sin(a))
+            out["angle"] = float(np.degrees(np.arctan2(Y2 - Y, X2 - X)) % o[3])
+            out["period"] = o[3]
+        self.log(f"look {name}: X={X:.1f} Y={Y:.1f}" + (f" angle={out['angle']:.0f}" if "angle" in out else "")
+                 + f" (fixed camera: X={x:.1f} Y={y:.1f}, diff {X - x:+.1f} {Y - y:+.1f} mm)")
+        return out
+
     def _snap_for_task(self):
         if self.ext is not None:
             # check photo from the standard pose
@@ -449,6 +514,7 @@ class App:
             cfg = tasklib.with_placeholders(cfg)
             self.log("dry run: unmeasured task values replaced by placeholders, just to preview the steps")
         runner = tasklib.Runner(self.cmd, self._snap_for_task, self.log, cfg)
+        runner.look_fn = self.look_at if self.look_cal is not None else None
         self.runner = runner
         runner.load_scene(self.last)
         steps = self.task["steps"]
