@@ -34,9 +34,9 @@ export function mount(el) {
   const cam = new THREE.PerspectiveCamera(35, W() / H(), 0.05, 20);
   const tags = [];
   cam.up.set(0, 0, 1);
-  cam.position.set(2.55, 1.35, 2.05);
+  cam.position.set(2.2, 1.2, 1.8);
   const ctl = new OrbitControls(cam, renderer.domElement);
-  ctl.target.set(0, -0.4, 0.65);
+  ctl.target.set(0, -0.35, 0.62);
   ctl.enableDamping = true;
   ctl.update();
 
@@ -68,7 +68,7 @@ export function mount(el) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6 });
   const base = new THREE.Group();
   scene.add(base);
-  const joints = [];
+  const joints = [], frames = [];
   let parent = base;
   CHAIN.forEach(([o, a]) => {
     const pos = new THREE.Group();
@@ -78,6 +78,7 @@ export function mount(el) {
     pos.add(j);
     parent.add(pos);
     joints.push(j);
+    frames.push(pos);
     const w = document.createElement("div");
     const d = document.createElement("div");
     w.appendChild(d);
@@ -89,6 +90,41 @@ export function mount(el) {
     tags.push(d);
     parent = j;
   });
+
+  // joint markers (axis) and angle arcs: the green sector goes from the joint's zero to its angle.
+  // FANUC J3 is measured from the horizontal, so its arc sits in a frame that undoes J2.
+  const REF = [[1, 0, 0], [0, 0, 1], [1, 0, 0], [0, 0, 1], [1, 0, 0], [0, 0, 1]];   // link direction at 0°
+  const RAD = [0.22, 0.2, 0.19, 0.15, 0.14, 0.12];
+  const arcMat = new THREE.MeshBasicMaterial({ color: 0x2e9e5b, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x1f7a44, depthTest: false });
+  const zeroMat = new THREE.LineBasicMaterial({ color: 0x8c94a5, depthTest: false });
+  const axisMat = new THREE.MeshBasicMaterial({ color: 0x1532ef, depthTest: false, transparent: true, opacity: 0.85 });
+  const arcs = frames.map((pos, i) => {
+    const axis = new THREE.Vector3(...CHAIN[i][1]), ref = new THREE.Vector3(...REF[i]);
+    const holder = new THREE.Group();              // the J3 holder is turned back by J2 in set()
+    pos.add(holder);
+    const g = new THREE.Group();
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ref, axis.clone().cross(ref), axis));
+    holder.add(g);
+    const marker = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.07, 12), axisMat);
+    marker.rotation.x = Math.PI / 2; marker.renderOrder = 10; g.add(marker);   // joint axis (local Z)
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.013, 14, 10), axisMat);
+    dot.renderOrder = 10; g.add(dot);
+    const zero = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(RAD[i], 0, 0)]), zeroMat);
+    zero.renderOrder = 9; g.add(zero);
+    const fill = new THREE.Mesh(new THREE.BufferGeometry(), arcMat); fill.renderOrder = 8; g.add(fill);
+    const edge = new THREE.Line(new THREE.BufferGeometry(), edgeMat); edge.renderOrder = 9; g.add(edge);
+    return { holder, fill, edge, r: RAD[i] };
+  });
+  function setArc(a, ang) {
+    a.fill.geometry.dispose(); a.edge.geometry.dispose();
+    const len = Math.abs(ang) < 1e-4 ? 1e-4 : Math.abs(ang), start = ang < 0 ? ang : 0;
+    a.fill.geometry = new THREE.CircleGeometry(a.r, 48, start, len);
+    const pts = [new THREE.Vector3()];
+    for (let k = 0; k <= 48; k++) { const t = start + len * k / 48; pts.push(new THREE.Vector3(a.r * Math.cos(t), a.r * Math.sin(t), 0)); }
+    pts.push(new THREE.Vector3());
+    a.edge.geometry = new THREE.BufferGeometry().setFromPoints(ang < 0 ? pts.reverse() : pts);
+  }
 
   // gripper and wrist camera on the flange (link 6: +X out of the flange, camera looks along -Y)
   const tool = new THREE.Group();
@@ -123,6 +159,8 @@ export function mount(el) {
     const r = js.map(v => v * Math.PI / 180);
     const q = [r[0], r[1], r[1] + r[2], r[3], r[4], r[5]];
     joints.forEach((j, i) => j.quaternion.setFromAxisAngle(j.userData.axis, q[i]));
+    arcs[2].holder.quaternion.setFromAxisAngle(new THREE.Vector3(0, -1, 0), r[1]);   // J3 from the horizontal
+    arcs.forEach((a, i) => setArc(a, r[i]));
     tags.forEach((d, i) => { d.innerHTML = `<span>J${i + 1}</span>${js[i].toFixed(1)}°`; });
     dirty = true;
   }

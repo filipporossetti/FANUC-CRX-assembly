@@ -75,7 +75,7 @@
 
   /* ---------- sheet (camera) ---------- */
   main { padding:0 0 var(--sp-5) var(--sp-5); min-height:0; overflow:auto; display:flex; flex-direction:column; align-items:center; gap:var(--sp-4); }
-  .sheet { position:relative; width:min(100%, calc(52vh * 1272 / 1024)); aspect-ratio:1272 / 1024; flex:none;
+  .sheet { position:relative; width:min(100%, calc(60vh * 16 / 9)); aspect-ratio:16 / 9; flex:none;
            background:var(--map-unknown); border:1px solid var(--edge); border-radius:var(--r-sheet); overflow:hidden; }
   #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; opacity:0; transition:opacity var(--t-sheet) linear; }
   #cv.shown { opacity:1; }
@@ -94,7 +94,7 @@
   .chip .lg { font-weight:500; color:var(--muted); margin-right:var(--sp-1); }
 
   /* target card floats over the sheet */
-  #target { width:min(100%, calc(52vh * 1272 / 1024)); flex:none;
+  #target { width:min(100%, calc(60vh * 16 / 9)); flex:none;
             background:var(--sheet); border-radius:var(--r-card); padding:var(--sp-4);
             display:grid; grid-template-columns:96px 1fr; gap:var(--sp-4); align-items:center;
             opacity:0; transform:translateY(16px) scale(.97); transform-origin:top center; pointer-events:none;
@@ -118,10 +118,11 @@
 
   /* ---------- rail (frame) ---------- */
   #stage { width:100%; display:flex; gap:var(--sp-4); align-items:flex-start; justify-content:center; flex:none; }
-  #stage .sheet { flex:0 1 auto; }
+  #leftcol { display:flex; flex-direction:column; gap:var(--sp-4); align-items:stretch; flex:0 1 auto; width:min(100%, calc(60vh * 16 / 9)); }
+  #leftcol .sheet, #leftcol #target { width:100%; }
   #taskside { width:340px; flex:none; }
-  @media (max-width:1300px) { #stage { flex-direction:column; align-items:center; } #taskside { width:min(100%, calc(52vh * 1272 / 1024)); } }
-  #duo { width:min(100%, calc(52vh * 1272 / 1024)); display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-4); align-items:start; flex:none; }
+  @media (max-width:1300px) { #stage { flex-direction:column; align-items:center; } #taskside { width:min(100%, calc(60vh * 16 / 9)); } }
+  #duo { width:min(100%, calc(60vh * 16 / 9)); display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-4); align-items:start; flex:none; }
   @media (max-width:1100px) { #duo { grid-template-columns:1fr; } }
   aside { padding:0 var(--sp-5) var(--sp-5); overflow:auto; display:flex; flex-direction:column; gap:var(--sp-4); }
   .card { background:var(--sheet); border-radius:var(--r-card); padding:var(--sp-4); border:1px solid transparent;
@@ -199,7 +200,7 @@
   #livecard .cap { padding:8px 12px; color:var(--muted); font-size:13px; }
   #robot3d { width:100%; height:300px; background:var(--surface, #f3f4f7); border-radius:8px; margin-top:var(--sp-2); overflow:hidden; cursor:grab; }
   #robot3d canvas { display:block; }
-  #robot3d { height:360px; }
+  #robot3d { height:440px; }
   .jtag { font:600 11px/14px Manrope, system-ui, sans-serif; color:var(--text); background:rgba(255,255,255,.88);
           border:1px solid var(--edge, #d5d9e1); border-radius:6px; padding:1px 5px; white-space:nowrap;
           font-variant-numeric:tabular-nums; }
@@ -279,12 +280,22 @@
 
 <main>
   <div id="stage">
+  <div id="leftcol">
   <div class="sheet" id="view">
     <div id="empty"><span class="title" data-i="empty"></span><span class="caption" data-i="emptySub"></span></div>
     <canvas id="cv"></canvas>
     <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip" id="m_scene"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
     <div id="loading" data-i="loading"></div>
+  </div>
+    <div id="target">
+      <canvas id="zoom" width="192" height="192"></canvas>
+      <div>
+        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div><div><span class="caption">R</span><b id="tr">—</b></div></div>
+        <div class="tags" id="tags"></div>
+      </div>
+      <div id="others"></div>
+    </div>
   </div>
   <div id="taskside">
     <div class="card">
@@ -314,14 +325,6 @@
   </div>
   </div>
   </div>
-    <div id="target">
-      <canvas id="zoom" width="192" height="192"></canvas>
-      <div>
-        <div class="xy"><div><span class="caption">X</span><b id="tx">—</b></div><div><span class="caption">Y</span><b id="ty">—</b></div><div><span class="caption">R</span><b id="tr">—</b></div></div>
-        <div class="tags" id="tags"></div>
-      </div>
-      <div id="others"></div>
-    </div>
 <div id="duo">
 
     <div class="card">
@@ -369,8 +372,7 @@
   <div class="card">
     <h2 data-i="where"></h2>
     <div id="robot3d"></div>
-    <div class="sub" data-i="jointH"></div>
-    <div class="kv" id="joints"></div>
+    <div class="kv" id="joints" style="display:none"></div>
     <div class="sub" data-i="worldH"></div>
     <div class="kv" id="pose"></div>
     <div class="turns" id="turns"></div>
