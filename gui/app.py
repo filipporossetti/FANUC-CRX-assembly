@@ -511,13 +511,31 @@ class App:
         from orbcam import DepthCal
         time.sleep(0.3)                               # let the arm settle
         p0, _ = self.cmd.current()
-        col, dep = self.ext.pair()
-        if col is None:
-            return None
-        pose = p0
         oc = self.cmd.cfg.get("orbcam") or {}
         name = {"base_ring": "base"}.get(key, key)
         h = self._part_h(name)
+        dz = (oc.get("refine") or {}).get("look_dz")
+        if dz:
+            # Just above the part, the jaws hide half of it. Look from higher up, with the part in the middle
+            # of the picture, then come back.
+            from fanuc_cmd import LINEAR
+            up = [p0[0], p0[1], p0[2] + dz, *p0[3:]]
+            i = self.he.intr
+            c = self.he.on_table(i["cx"], i["cy"], up, 2 * h, self.cmd.cfg["task"]["table_z"])
+            look = [x - (c[0] - p0[0]), y - (c[1] - p0[1]), up[2], *p0[3:]]
+            self.cmd.check_pose(look)
+            self.cmd.send(LINEAR, up)
+            self.cmd.send(LINEAR, look)
+            time.sleep(0.4)
+            pose, _ = self.cmd.current()
+            col, dep = self.ext.pair()
+            self.cmd.send(LINEAR, up)
+            self.cmd.send(LINEAR, list(p0))
+        else:
+            pose = p0
+            col, dep = self.ext.pair()
+        if col is None:
+            return None
         cal = DepthCal(self.he, dep, pose)
         cal.table_z = self.cmd.cfg["task"]["table_z"]
         g = cv2.GaussianBlur(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY), (5, 5), 0)
@@ -531,7 +549,7 @@ class App:
         for c in cs:
             if cv2.contourArea(c) < 3000:
                 continue                              # table holes, dirt
-            fitc = self._circle_fit(c, W, H, cal, h_top)
+            fitc = self._circle_fit(c, W, H, cal, h_top, ((oc.get("radius") or {}).get(name)))
             if fitc is None:
                 continue
             px, py, rad = fitc
@@ -563,7 +581,7 @@ class App:
         return out
 
     @staticmethod
-    def _circle_fit(c, W, H, cal, h):
+    def _circle_fit(c, W, H, cal, h, r0=None):
         """Round parts cut by the image border or by a jaw pad: fit a circle, on the table, to the outline
         points that are not on the image border. -> (x, y, radius) or None."""
         import cv2
@@ -588,6 +606,14 @@ class App:
             if k.sum() < 20:
                 return None
             A, b, Wp = A[k], b[k], Wp[k]
+        if r0:                                         # known size: only the centre is free (stable on a short arc)
+            c0 = np.array([cx, cy])
+            for _ in range(10):
+                d = Wp - c0
+                n = np.hypot(*d.T)
+                J = -d / n[:, None]
+                c0 = c0 - np.linalg.lstsq(J, n - r0, rcond=None)[0]
+            cx, cy, r = c0[0], c0[1], r0
         return float(cx), float(cy), r
 
     def _part_h(self, cls, measured=None):
