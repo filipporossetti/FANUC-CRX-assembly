@@ -98,6 +98,6 @@ orbcam:
     use_angle: true                      # close-up rotation (the home photo's ring angle was 90 deg off, 2026-12-18)
     tol_mm: 1.5
     tol_deg: 2
-    tries: 2
+    tries: 1                             # one look is enough (the second one always said "centred")
     max_mm: 40                           # a bigger correction is not trusted (probably the wrong object)
     search_mm: 50                        # look this far around the expected place
