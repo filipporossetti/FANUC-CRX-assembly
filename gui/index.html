@@ -276,7 +276,7 @@
   <span class="status" id="pcs" title="PC_SERVER on the controller"><i></i><span id="pcsT"></span></span>
   <span class="spacer"></span>
   <button class="barbtn" id="b_runs" onclick="window.open('/runs','_blank')">Runs</button>
-  <button class="barbtn" id="b_last" data-i="loadLast"></button>
+  <button class="barbtn" id="b_label" onclick="window.open('/label','_blank')">Labelling</button>
   <button class="barbtn" id="b_log" aria-expanded="false" data-i="logBtn"></button>
   <div class="seg" id="mode" role="radiogroup">
     <span class="thumb"></span>
@@ -634,7 +634,7 @@ function render() {
   $("atsnapT").textContent = s.ext ? (s.at_home ? t("atHome") : t("notHome")) : (s.at_snap ? t("atSnap") : t("notSnap"));
   setMode(s.dry_run);
   busy = s.busy;
-  ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
+  ["b_goto", "b_snap", "b_open", "b_close"].forEach(id => $(id).disabled = !!busy);
   $("b_pick").disabled = !!busy || !pickable(chosen);
   renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
@@ -1009,7 +1009,6 @@ $("b_snap").onclick = async () => {
   }
   refreshStatus();
 };
-$("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 function swapView() { depthView = !depthView; }
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
