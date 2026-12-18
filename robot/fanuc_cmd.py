@@ -250,6 +250,8 @@ class Commander:
             h = oc["home"]
             r = self.cfg["task"].get("r_home", 0)
             target = self._vertical(h["x"], h["y"], self.cfg["task"]["table_z"] + h["h"], r)
+            if oc.get("home_pose"):
+                target = list(oc["home_pose"])
             if self.dry_run:
                 self.log(f"[dry run] home: X={target[0]:.1f} Y={target[1]:.1f} Z={target[2]:.1f}")
                 return

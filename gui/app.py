@@ -215,11 +215,11 @@ class App:
                     out["wrist_flipped"] = True
             wj = (self.cmd.cfg.get("extcam") or {}).get("view_joints") or self.cmd.cfg.get("work_joints")
             out["at_home"] = bool(wj and js and len(js) == 6 and max(abs(js[k] - wj[k]) for k in range(6)) < 1.0)
-            hp = (self.cmd.cfg.get("orbcam") or {}).get("home") if self.orb else None
-            if hp:
+            hq = (self.cmd.cfg.get("orbcam") or {}).get("home_pose") if self.orb else None
+            if hq:
                 P = out["pose"]
-                out["at_home"] = (abs(P["X"] - hp["x"]) < 2 and abs(P["Y"] - hp["y"]) < 2
-                                  and abs(P["Z"] - (self.cmd.cfg["task"]["table_z"] + hp["h"])) < 2)
+                out["at_home"] = (max(abs(P[k] - hq[i]) for i, k in enumerate("XYZ")) < 2
+                                  and abs((P["R"] - hq[5] + 180) % 360 - 180) < 1)
             out["cam_ok"] = bool(self.ext and self.ext.ok)
             out["cam_calibrated"] = self.he is not None if self.orb else None
             out["cmd_reg"] = self.cmd.state()

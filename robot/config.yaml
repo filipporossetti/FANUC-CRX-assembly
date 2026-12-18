@@ -88,7 +88,8 @@ look:
 orbcam:
   url: http://127.0.0.1:8805
   handeye: data/orbbec/handeye.json      # written by Camera calibration (GUI)
-  home: {x: 30, y: -630, h: 420}         # home: gripper vertical above the table centre, pad tips h mm above the table
+  home: {x: 30, y: -630, h: 420}         # (used only if pose is missing)
+  home_pose: [24.35, -626.58, 253.1, 180.0, 0.0, -91.87]   # home chosen by the user 2026-12-18: whole table square in the picture (J6 -17.9)
   heights: {ring: 20, hex: 28.6, base: 29.6, base_ring: 29.6, assembled: 39.4}   # measured part heights (mm)
   refine:                                # re-centre on the part when stopped just above it
     on: true
