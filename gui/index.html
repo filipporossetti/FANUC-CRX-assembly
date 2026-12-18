@@ -981,7 +981,34 @@ $("m_live").onclick = async () => {
 };
 $("m_dry").onclick = async () => { if (!dry) { await post("/api/dry_run", {on:true}); refreshStatus(); } };
 $("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
-$("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
+function photoToast(msg, ok) {
+  let el = $("phototoast");
+  if (!el) {
+    el = document.createElement("div"); el.id = "phototoast";
+    el.style.cssText = "position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;padding:12px 22px;"
+      + "border-radius:10px;font:600 16px Manrope,system-ui,sans-serif;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg; el.style.background = ok ? "#1a9a43" : "#c10015"; el.style.display = "block";
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 3500);
+}
+$("b_snap").onclick = async () => {
+  const lastLine = s => (s.log || []).slice().reverse().find(l => l.includes("photo saved") || l.includes("ERROR")) || "";
+  const before = lastLine(await (await fetch("/api/status")).json());
+  photoToast("Taking photo…", true);
+  const r = await post("/api/snap");
+  if (r && r.ok === false) { photoToast(r.error || "Photo failed", false); return; }
+  for (let i = 0; i < 60; i++) {               // wait for the new save line in the log
+    await new Promise(res => setTimeout(res, 400));
+    const ln = lastLine(await (await fetch("/api/status")).json());
+    if (ln && ln !== before) {
+      const m = ln.match(/\((\d+) in total\)/);
+      photoToast(ln.includes("ERROR") ? ln.slice(9) : `Photo ${m ? m[1] : ""} saved`, !ln.includes("ERROR"));
+      break;
+    }
+  }
+  refreshStatus();
+};
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
 function swapView() { depthView = !depthView; }
