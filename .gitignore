@@ -12,6 +12,7 @@ data/models/*
 data/camera/*
 !data/camera/handeye.json
 !data/labels_wrist/
+!data/labels_orb/
 __pycache__/
 *.pyc
 .venv/
