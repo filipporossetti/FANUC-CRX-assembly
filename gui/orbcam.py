@@ -92,74 +92,162 @@ class OrbCam:
         vis[d == 0] = 0
         return cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
 
+def wpr_matrix(pose):
+    """FANUC pose (X, Y, Z, W, P, R) -> 4x4 tool-to-world matrix (R = Rz(r) Ry(p) Rx(w))."""
+    w, p, r = np.radians(pose[3:6])
+    cw, sw, cp, sp, cr, sr = np.cos(w), np.sin(w), np.cos(p), np.sin(p), np.cos(r), np.sin(r)
+    Rx = np.array([[1, 0, 0], [0, cw, -sw], [0, sw, cw]])
+    Ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    Rz = np.array([[cr, -sr, 0], [sr, cr, 0], [0, 0, 1]])
+    T = np.eye(4)
+    T[:3, :3] = Rz @ Ry @ Rx
+    T[:3, 3] = pose[:3]
+    return T
+
+
+def rotvec_matrix(v):
+    v = np.asarray(v, float)
+    th = np.linalg.norm(v)
+    if th < 1e-12:
+        return np.eye(3)
+    k = v / th
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * K @ K
+
+
 class HandEye:
-    def __init__(self, intr, M=None, c0=None, zc=None, res=None):
+    """Camera on the wrist, any mounting angle: X = camera-to-tool 4x4 (from calibrate)."""
+
+    def __init__(self, intr, X=None, res=None):
         self.intr = intr
-        self.M = np.array(M if M is not None else [[1, 0], [0, 1]], float)
-        self.c0 = np.array(c0 if c0 is not None else [0, 0], float)
-        self.zc = float(zc or 0.0)
+        self.X = np.array(X, float) if X is not None else None
         self.res = res
-        self.ok = M is not None
+        self.ok = X is not None
 
     @classmethod
     def load(cls, path):
         d = json.loads(open(path).read())
-        return cls(d["intr"], d["M"], d["c0"], d["zc"], d.get("res"))
+        return cls(d["intr"], d["X"], d.get("res"))
 
     def save(self, path, extra=None):
-        d = {"intr": self.intr, "M": self.M.tolist(), "c0": self.c0.tolist(), "zc": self.zc, "res": self.res, **(extra or {})}
+        d = {"intr": self.intr, "X": self.X.tolist(), "res": self.res, **(extra or {})}
         open(path, "w").write(json.dumps(d, indent=1))
 
-    def cam(self, u, v, z):
+    def ray(self, u, v):
         i = self.intr
-        return np.array([(u - i["cx"]) * z / i["fx"], (v - i["cy"]) * z / i["fy"], z])
+        return np.array([(u - i["cx"]) / i["fx"], (v - i["cy"]) / i["fy"], 1.0])
+
+    def cam(self, u, v, z):
+        return self.ray(u, v) * z
+
+    def cam_to_world(self, pose):
+        return wpr_matrix(pose) @ self.X
 
     def to_world(self, pc, pose):
-        """pc = camera point (mm); pose = (X, Y, Z, W, P, R) of the tool point when the frame was taken."""
-        T = np.array(pose[:2], float)
-        xy = T + rot(pose[5]) @ (self.M @ (np.array(pc[:2]) - self.c0))
-        return float(xy[0]), float(xy[1]), float(pose[2] + self.zc - pc[2])
+        q = self.cam_to_world(pose) @ np.r_[pc, 1.0]
+        return float(q[0]), float(q[1]), float(q[2])
 
-    def dir_world(self, ang_img, pose):
-        """Image direction (deg, 0 = +u, 90 = +v) -> world direction (deg)."""
+    def dir_world(self, ang_img, pose, u=None, v=None, z=500.0):
+        """Image direction (deg, 0 = +u, 90 = +v) at pixel (u, v), depth z -> world direction (deg)."""
         i = self.intr
+        u = i["cx"] if u is None else u
+        v = i["cy"] if v is None else v
         a = np.radians(ang_img)
-        d = rot(pose[5]) @ (self.M @ np.array([np.cos(a) / i["fx"], np.sin(a) / i["fy"]]))
+        p0 = np.array(self.to_world(self.cam(u, v, z), pose))
+        p1 = np.array(self.to_world(self.cam(u + 10 * np.cos(a), v + 10 * np.sin(a), z), pose))
+        d = p1 - p0
         return float(np.degrees(np.arctan2(d[1], d[0])))
 
     def to_image(self, x, y, zw, pose):
-        z = pose[2] + self.zc - zw
-        if z <= 1:
+        q = np.linalg.inv(self.cam_to_world(pose)) @ np.array([x, y, zw, 1.0])
+        if q[2] <= 1:
             return None
-        pc = np.linalg.solve(self.M, rot(-pose[5]) @ (np.array([x, y]) - np.array(pose[:2]))) + self.c0
         i = self.intr
-        return [float(pc[0] * i["fx"] / z + i["cx"]), float(pc[1] * i["fy"] / z + i["cy"])]
+        return [float(q[0] / q[2] * i["fx"] + i["cx"]), float(q[1] / q[2] * i["fy"] + i["cy"])]
+
+    def tcp_image(self, pose, below=0.0):
+        """Pixel of the point `below` mm under the tool point (what the gripper is above)."""
+        T = wpr_matrix(pose)
+        p = T @ np.array([0, 0, below, 1.0])
+        return self.to_image(p[0], p[1], p[2], pose)
 
     @staticmethod
-    def fit(obs, intr, table_z):
-        """obs: [(pose, pc_xy_of_part_centre, table_depth_mm)] with the part fixed on the table.
-        Linear least squares in M, b = M c0 and the part position W:  W - Rot(R) M pc + Rot(R) b = T."""
-        A, B = [], []
-        for pose, pc, _ in obs:
-            Rm = rot(pose[5]); px, py = pc[0], pc[1]
-            for r in range(2):
-                row = np.zeros(8)
-                # -(Rm @ M @ pc)[r] = -(Rm[r,0]*(m11 px + m12 py) + Rm[r,1]*(m21 px + m22 py))
-                row[0], row[1] = -Rm[r, 0] * px, -Rm[r, 0] * py
-                row[2], row[3] = -Rm[r, 1] * px, -Rm[r, 1] * py
-                row[4], row[5] = Rm[r, 0], Rm[r, 1]
-                row[6 + r] = 1.0
-                A.append(row); B.append(pose[r])
-        A, B = np.array(A), np.array(B)
-        q, *_ = np.linalg.lstsq(A, B, rcond=None)
-        M = q[:4].reshape(2, 2)
-        c0 = np.linalg.solve(M, q[4:6])
-        W = q[6:8]
-        res = np.linalg.norm((A @ q - B).reshape(-1, 2), axis=1)
-        zc = float(np.mean([table_z - p[2] + td for p, _, td in obs]))
-        he = HandEye(intr, M, c0, zc, {"mean_mm": float(res.mean()), "max_mm": float(res.max()),
-                                       "scale": float(np.sqrt(abs(np.linalg.det(M)))), "part": W.tolist()})
-        return he, res
+    def fit(frames, intr, table_z):
+        """frames: [{"pose": [...], "plane": (n, d), "parts": {id: (u, v, h)}}] with the parts fixed on the
+        table. Unknowns: camera-to-tool X (6) and each part's top point (3). Each frame: part top = the
+        pixel's ray on the table plane raised by h; the table plane must be world z = table_z."""
+        from scipy.optimize import least_squares
+        ids = sorted({k for f in frames for k in f["parts"]})
+        hmed = {k: float(np.median([f["parts"][k][2] for f in frames if k in f["parts"]])) for k in ids}
+        Ts = [wpr_matrix(f["pose"]) for f in frames]
+
+        def tops(f):
+            n, d = f["plane"]
+            out = {}
+            for k, (u, v, _) in f["parts"].items():
+                r = HandEye(intr).ray(u, v)
+                out[k] = r * (d - hmed[k]) / (n @ r)
+            return out
+        P = [tops(f) for f in frames]
+
+        def unpack(q):
+            X = np.eye(4)
+            X[:3, :3] = rotvec_matrix(q[:3])
+            X[:3, 3] = q[3:6]
+            W = {k: q[6 + 3 * j:9 + 3 * j] for j, k in enumerate(ids)}
+            return X, W
+
+        def resid(q):
+            X, W = unpack(q)
+            r = []
+            for f, T, pf in zip(frames, Ts, P):
+                M = T @ X
+                for k, pc in pf.items():
+                    r.extend(M[:3, :3] @ pc + M[:3, 3] - W[k])
+                n, d = f["plane"]
+                nw = M[:3, :3] @ n
+                p0 = M[:3, :3] @ (n * d) + M[:3, 3]
+                r.extend([200 * nw[0], 200 * nw[1], p0[2] - table_z])
+            return np.array(r)
+
+        best = None
+        T0 = Ts[0]
+        for yaw in (0, 90, 180, 270):
+            for flip in (False, True):
+                Rq = rotvec_matrix([0, 0, np.radians(yaw)])
+                if flip:
+                    Rq = Rq @ rotvec_matrix([np.pi, 0, 0])
+                ang = np.arccos(np.clip((np.trace(Rq) - 1) / 2, -1, 1))
+                if ang < 1e-9:
+                    rv = np.zeros(3)
+                elif abs(ang - np.pi) < 1e-6:
+                    ax = np.sqrt(np.clip((np.diag(Rq) + 1) / 2, 0, None))
+                    rv = ax / np.linalg.norm(ax) * ang
+                else:
+                    rv = ang / (2 * np.sin(ang)) * np.array([Rq[2, 1] - Rq[1, 2], Rq[0, 2] - Rq[2, 0], Rq[1, 0] - Rq[0, 1]])
+                X0 = np.eye(4); X0[:3, :3] = Rq; X0[:3, 3] = [0, 0, -90]
+                q0 = list(rv) + [0, 0, -90]
+                for k in ids:
+                    f0 = next(i for i, f in enumerate(frames) if k in f["parts"])
+                    w = (Ts[f0] @ X0 @ np.r_[P[f0][k], 1.0])[:3]
+                    q0 += list(w)
+                sol = least_squares(resid, np.array(q0, float), loss="soft_l1", f_scale=2.0, max_nfev=4000)
+                if best is None or sol.cost < best.cost:
+                    best = sol
+        X, W = unpack(best.x)
+        r = resid(best.x)
+        pts = []
+        k3 = 0
+        for f, pf in zip(frames, P):
+            for _ in pf:
+                pts.append(np.linalg.norm(r[k3:k3 + 3])); k3 += 3
+            k3 += 3
+        pts = np.array(pts)
+        tilt = float(np.degrees(np.arccos(abs(X[2, 2]))))
+        res = {"mean_mm": float(pts.mean()), "max_mm": float(pts.max()), "n_frames": len(frames),
+               "tilt_deg": round(tilt, 1), "cam_in_tool": X[:3, 3].round(1).tolist(),
+               "parts": {str(k): W[k].round(1).tolist() for k in ids}, "part_h": hmed}
+        return HandEye(intr, X, res), pts
 
 
 # ---------------------------------------------------------------- parts from depth
@@ -196,6 +284,21 @@ def table_plane(dep, step=6, iters=300, tol=6.0, seed=0):
 
 def plane_depth(coef, u, v):
     return 1.0 / (coef[0] * u + coef[1] * v + coef[2])
+
+
+def plane_nd(coef, intr):
+    """Table plane in camera coordinates: unit normal n (towards the camera's +z) and distance d, n.P = d."""
+    a, b, c = coef
+    n = np.array([a * intr["fx"], b * intr["fy"], c + a * intr["cx"] + b * intr["cy"]])
+    d = 1.0 / np.linalg.norm(n)
+    return n * d, d
+
+
+def on_plane(intr, coef, u, v, h=0.0):
+    """Camera point where pixel (u, v)'s ray meets the plane `h` mm above the table (towards the camera)."""
+    n, d = plane_nd(coef, intr)
+    r = np.array([(u - intr["cx"]) / intr["fx"], (v - intr["cy"]) / intr["fy"], 1.0])
+    return r * (d - h) / (n @ r)
 
 
 def height_map(dep, coef):
@@ -254,13 +357,13 @@ def find_parts(col, dep, he, pose, heights, min_h=12.0):
             cls = "hex"
         else:
             cls = "base"
-        ztop = float(np.median(dep[top > 0][dep[top > 0] > 0])) if (dep[top > 0] > 0).any() else zt - htop
-        X, Y, Z = he.to_world(he.cam(u, v, ztop), pose)
+        hk = (heights or {}).get(cls, htop)
+        X, Y, Z = he.to_world(on_plane(he.intr, coef, u, v, hk), pose)
         d = {"cls": cls, "conf": 0.9, "box": [int(x), int(y), int(w), int(h)], "u": float(u), "v": float(v),
              "x": X, "y": Y, "z_top": Z, "h": htop, "hole": hole, "src": "depth"}
         e = orient.edge_angle((filled * 255).astype(np.uint8), (x, y, w, h), cls)
         if e is not None:
-            d["angle"] = he.dir_world(e[0], pose) % e[1]
+            d["angle"] = he.dir_world(e[0], pose, u, v, float(on_plane(he.intr, coef, u, v, hk)[2])) % e[1]
             d["period"] = e[1]
         out.append(d)
     return out, coef
@@ -310,42 +413,43 @@ class DepthCal:
         d = d[d > 0]
         return float(uu.mean() + x0), float(vv.mean() + y0), float(np.median(d)) if d.size else None, top
 
-    def to_robot(self, u, v, z=None):
-        z = z if z is not None else self._depth_at(u, v)
-        X, Y, _ = self.he.to_world(self.he.cam(u, v, z), self.pose)
+    def to_robot(self, u, v, z=None, h=None):
+        """Pixel -> table XY. With h (part height, mm) the point is the ray on the table plane raised by h:
+        the plane is fitted on thousands of pixels, much steadier than one depth reading."""
+        if h is not None:
+            pc = on_plane(self.he.intr, self.coef, u, v, h)
+        else:
+            pc = self.he.cam(u, v, z if z is not None else self._depth_at(u, v))
+        X, Y, _ = self.he.to_world(pc, self.pose)
         return X, Y
 
-    def world_z(self, u, v, z=None):
-        z = z if z is not None else self._depth_at(u, v)
-        return self.he.to_world(self.he.cam(u, v, z), self.pose)[2]
+    def dir_world(self, ang_img, u=None, v=None, h=0.0):
+        i = self.he.intr
+        u = i["cx"] if u is None else u
+        v = i["cy"] if v is None else v
+        return self.he.dir_world(ang_img, self.pose, u, v, float(on_plane(i, self.coef, u, v, h)[2]))
 
-    def dir_world(self, ang_img):
-        return self.he.dir_world(ang_img, self.pose)
 
-
-def blob_centre(dep, intr, min_h=12.0):
-    """The biggest object standing on the table (not touching the image border), for the hand-eye
-    calibration: (u, v, top depth mm, table depth mm at that pixel, height mm) or None."""
+def blobs(dep, min_h=12.0, min_area=4000):
+    """Objects standing on the table (not touching the image border): table coef and
+    [(u, v, height mm, area px)], centre of each object's top surface."""
     coef = table_plane(dep)
+    dep = cv2.medianBlur(dep, 5)                      # depth speckle off
     hm, tz = height_map(dep, coef)
     m = (hm > min_h).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     h, w = dep.shape
-    best = None
+    out = []
     for k in range(1, n):
         x, y, bw, bh, area = st[k]
-        if x <= 2 or y <= 2 or x + bw >= w - 2 or y + bh >= h - 2 or area < 300:
+        if x <= 2 or y <= 2 or x + bw >= w - 2 or y + bh >= h - 2 or area < min_area:
             continue
-        if best is None or area > best[1]:
-            best = (k, area)
-    if best is None:
-        return None
-    comp = lab == best[0]
-    top = float(np.percentile(hm[comp], 90))
-    sel = comp & (hm > top - 4)
-    vv, uu = np.nonzero(sel)
-    d = dep[sel]
-    d = d[d > 0]
-    u, v = float(uu.mean()), float(vv.mean())
-    return u, v, float(np.median(d)), float(plane_depth(coef, u, v)), top
+        comp = lab == k
+        top = float(np.percentile(hm[comp], 90))
+        if top > 80:
+            continue                                  # not a part (gripper, arm, ...)
+        sel = comp & (hm > top - 6)
+        vv, uu = np.nonzero(sel)
+        out.append((float(uu.mean()), float(vv.mean()), top, int(area)))
+    return coef, out

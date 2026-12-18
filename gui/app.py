@@ -473,14 +473,15 @@ class App:
                 cc = cal.centre(d["box"], hwin)
                 if not cc:
                     continue
-                x, y = cal.to_robot(cc[0], cc[1], cc[2])
+                hk = self._part_h(d["cls"], cc[3])
+                x, y = cal.to_robot(cc[0], cc[1], h=hk)
                 d.update({"u": cc[0], "v": cc[1], "x": x, "y": y, "h": cc[3]})
                 e = orient.edge_angle(gray, d["box"], d["cls"])
                 if e is not None:
-                    d["angle"], d["period"] = float(cal.dir_world(e[0]) % e[1]), e[1]
+                    d["angle"], d["period"] = float(cal.dir_world(e[0], cc[0], cc[1], hk) % e[1]), e[1]
                 out.append(d)
         if not out:
-            for d in find_parts(col, dep, self.he, pose, {})[0]:
+            for d in find_parts(col, dep, self.he, pose, (self.cmd.cfg.get("orbcam") or {}).get("heights"))[0]:
                 if hwin[0] < d["h"] < hwin[1]:
                     out.append(d)
         return out
@@ -525,55 +526,86 @@ class App:
             out["angle"], out["period"] = d["angle"], d["period"]
         return out
 
+    def _part_h(self, cls, measured=None):
+        """Height of a part's top above the table: the measured value from config, else the depth's."""
+        hs = (self.cmd.cfg.get("orbcam") or {}).get("heights") or {}
+        if cls in hs:
+            return float(hs[cls])
+        return float(measured) if measured is not None else 0.0
+
     def calibrate_handeye(self):
-        """Automatic camera calibration: one part on the table under the gripper, gripper vertical
-        15-25 cm above it. The robot shifts and turns around it (about +-30 mm, +-45 deg) and the camera
-        measures the part each time: that fixes where the camera is on the wrist."""
-        from orbcam import HandEye, blob_centre
+        """Automatic camera calibration from home: the parts stay on the table, the robot shifts, rises and
+        turns around its pose in small steps (the camera follows every part from frame to frame). From where
+        the parts and the table appear each time, the camera's exact place and angle on the wrist are fitted."""
+        from orbcam import HandEye, blobs, plane_nd
         c = self.cmd
         if c.dry_run:
             raise RuntimeError("Switch off Dry run first: the calibration moves the robot.")
         if self.ext is None or not self.ext.intr:
-            raise RuntimeError("No Orbbec camera: start the helper (sudo -E .venv/bin/python tools/orbbec_server.py).")
+            raise RuntimeError("No Orbbec camera: is the camera service running?")
         t = c.cfg["task"]
         p0, _ = c.current()
         if abs(abs(p0[3]) - 180) > 2 or abs(p0[4]) > 2:
-            raise RuntimeError("Put the gripper vertical (W 180, P 0) above the part first.")
-        if p0[2] - t["table_z"] < 120:
-            raise RuntimeError("Too low: start with the gripper at least 12 cm above the table.")
-        intr, he0 = self.ext.intr, HandEye(self.ext.intr)
-        moves = [(0, 0, 0), (30, 0, 0), (-30, 0, 0), (0, 30, 0), (0, -30, 0), (0, 0, 30), (0, 0, -30),
-                 (20, 20, 45), (-20, -20, -45), (25, -20, 15), (-25, 20, -15), (0, 0, 0)]
-        obs = []
-        for i, (dx, dy, dr) in enumerate(moves):
+            raise RuntimeError("Put the gripper vertical (W 180, P 0) first, e.g. Go home.")
+        if p0[2] - t["table_z"] < 200:
+            raise RuntimeError("Too low: start from home (gripper at least 20 cm above the table).")
+        intr = self.ext.intr
+        # small steps (<= 10 mm, 15 deg) so every part can be followed from one frame to the next
+        legs = [(30, 0, 0, 0), (-30, 0, 0, 0), (0, 30, 0, 0), (0, -30, 0, 0), (0, 0, 40, 0),
+                (0, 0, 0, 45), (0, 0, 0, -45), (25, 25, 20, 30), (-25, -25, 20, -30)]
+        path = [(0, 0, 0, 0)]
+        for L in legs:
+            n = max(1, int(np.ceil(max(abs(L[0]) / 10, abs(L[1]) / 10, abs(L[2]) / 20, abs(L[3]) / 15))))
+            out = [tuple(v * k / n for v in L) for k in range(1, n + 1)]
+            path += out + list(reversed(out[:-1])) + [(0, 0, 0, 0)]
+        frames, tracks = [], None
+        for i, (dx, dy, dz, dr) in enumerate(path):
+            if self.task_go is not None and getattr(self, "_cancel", False):
+                break
             q = list(p0)
-            q[0] += dx; q[1] += dy; q[5] = tasklib._norm(q[5] + dr)
+            q[0] += dx; q[1] += dy; q[2] += dz; q[5] = tasklib._norm(q[5] + dr)
             c.check_pose(q)
-            c.send(fanuc_cmd.LINEAR, q)
-            time.sleep(0.6)
+            if i:
+                c.send(fanuc_cmd.LINEAR, q)
+            time.sleep(0.5)
             col, dep, pose = self._still_pair()
-            b = blob_centre(dep, intr) if dep is not None else None
-            if b is None:
-                self.log(f"calibration {i + 1}/{len(moves)}: part not seen, skipped")
+            if dep is None:
                 continue
-            u, v, zt, ztab, hgt = b
-            obs.append((list(pose), he0.cam(u, v, zt)[:2].tolist(), ztab))
-            self.log(f"calibration {i + 1}/{len(moves)}: part at pixel ({u:.0f}, {v:.0f}), {hgt:.0f} mm tall, "
-                     f"camera {ztab:.0f} mm above the table")
+            coef, bl = blobs(dep)
+            if tracks is None:
+                tracks = {k: (b[0], b[1]) for k, b in enumerate(bl)}
+                self.log(f"calibration: following {len(tracks)} part(s) in the picture")
+                if not tracks:
+                    raise RuntimeError("No part seen on the table: put one or more parts in view and retry.")
+            seen = {}
+            for k, (pu, pv) in tracks.items():
+                cand = [b for b in bl if np.hypot(b[0] - pu, b[1] - pv) < 70]
+                if cand:
+                    b = min(cand, key=lambda b: np.hypot(b[0] - pu, b[1] - pv))
+                    seen[k] = (b[0], b[1], b[2])
+                    tracks[k] = (b[0], b[1])
+            if seen:
+                frames.append({"pose": list(pose), "plane": plane_nd(coef, intr), "parts": seen})
+            if i % 5 == 0:
+                self.log(f"calibration {i + 1}/{len(path)}: {len(seen)} part(s) seen")
         c.send(fanuc_cmd.LINEAR, list(p0))
-        if len(obs) < 6:
-            raise RuntimeError(f"Only {len(obs)} good views: keep the part under the camera and retry.")
-        he, res = HandEye.fit(obs, intr, t["table_z"])
+        if len(frames) < 10:
+            raise RuntimeError(f"Only {len(frames)} good views: keep the parts in view and retry.")
+        self.log(f"calibration: fitting on {len(frames)} views…")
+        he, pts = HandEye.fit(frames, intr, t["table_z"])
         oc = c.cfg.get("orbcam") or {}
-        path = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        he.save(path, {"obs": obs, "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+        path_ = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
+        path_.parent.mkdir(parents=True, exist_ok=True)
+        he.save(path_, {"frames": [{"pose": f["pose"], "plane": [f["plane"][0].tolist(), f["plane"][1]],
+                                     "parts": {str(k): v for k, v in f["parts"].items()}} for f in frames],
+                        "time": time.strftime("%Y-%m-%d %H:%M:%S")})
         self.he = he
-        self.log(f"camera calibrated on {len(obs)} views: error mean {he.res['mean_mm']:.2f} mm, max {he.res['max_mm']:.2f} mm "
-                 f"(scale {he.res['scale']:.3f}, should be about 1). Part measured at X={he.res['part'][0]:.1f} "
-                 f"Y={he.res['part'][1]:.1f}; camera {he.zc:.0f} mm above the pad tips.")
-        if he.res["max_mm"] > 2.5 or abs(he.res["scale"] - 1) > 0.05:
-            self.log("WARNING: the calibration looks poor (big error or scale far from 1). Check the part did not move, and retry.")
+        r = he.res
+        self.log(f"camera calibrated on {len(frames)} views: error mean {r['mean_mm']:.2f} mm, max {r['max_mm']:.2f} mm; "
+                 f"camera tilted {r['tilt_deg']} deg, at {r['cam_in_tool']} mm from the tool point. "
+                 f"Parts at " + "; ".join(f"X={v[0]} Y={v[1]}" for v in r["parts"].values()))
+        if r["mean_mm"] > 2:
+            self.log("WARNING: the calibration looks poor. Check the parts did not move, and retry.")
 
     def grab(self, after_ustick=None):
         if after_ustick is not None:
@@ -656,7 +688,7 @@ class App:
                                 u, v = float(cu), float(cvv)
                 else:
                     u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
-                x, y = cal.to_robot(u, v, d.get("z_cam")) if hasattr(cal, "centre") else cal.to_robot(u * k, v * k)
+                x, y = cal.to_robot(u, v, h=self._part_h(cls, d.get("h"))) if hasattr(cal, "centre") else cal.to_robot(u * k, v * k)
                 x, y = self._unparallax(x, y, cls, ext)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
                 d.pop("angle", None); d.pop("period", None)
@@ -666,7 +698,7 @@ class App:
                     if e is not None:
                         o = (u, v, e[0], e[1], e[2])
                 if o and hasattr(cal, "dir_world"):
-                    d["angle"] = float(cal.dir_world(o[2]) % o[3])
+                    d["angle"] = float(cal.dir_world(o[2], u, v, self._part_h(cls, d.get("h"))) % o[3])
                     d["period"] = o[3]
                 elif o:
                     # image angle -> robot angle through the calibration (local direction)
@@ -683,7 +715,7 @@ class App:
             if not dets and hasattr(cal, "centre"):
                 # Orbbec and YOLO sees nothing (not trained on this camera yet): parts from the depth alone
                 from orbcam import find_parts
-                for d in find_parts(colour, cal.dep, self.he, cal.pose, {})[0]:
+                for d in find_parts(colour, cal.dep, self.he, cal.pose, (self.cmd.cfg.get("orbcam") or {}).get("heights"))[0]:
                     d.update({"score": d["conf"], "in_box": self._inside(d["x"], d["y"])})
                     dets.append(d)
             dets.sort(key=lambda d: -d["conf"])
