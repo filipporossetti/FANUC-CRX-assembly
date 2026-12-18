@@ -128,7 +128,9 @@ class HandEye:
     @classmethod
     def load(cls, path):
         d = json.loads(open(path).read())
-        return cls(d["intr"], d["X"], d.get("res"), d.get("k"))
+        he = cls(d["intr"], d["X"], d.get("res"), d.get("k"))
+        he.shift = np.array(d.get("shift") or [0.0, 0.0], float)   # measured table offset (jaws over a hole)
+        return he
 
     def save(self, path, extra=None):
         d = {"intr": self.intr, "X": self.X.tolist(), "k": self.k.tolist(), "res": self.res, **(extra or {})}
@@ -180,7 +182,9 @@ class HandEye:
         T = self.cam_to_world(pose)
         r = T[:3, :3] @ self.ray(u, v)
         s = (table_z + h - T[2, 3]) / r[2]
-        return T[:3, 3] + s * r
+        p = T[:3, 3] + s * r
+        p[:2] += getattr(self, "shift", 0.0)
+        return p
 
     def tcp_image(self, pose, below=0.0):
         """Pixel of the point `below` mm under the tool point (what the gripper is above)."""

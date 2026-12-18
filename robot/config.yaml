@@ -20,7 +20,7 @@ approach_mm: 60                     # stop this far above the part before going 
 work_x: [-420, 400]   # table area: holes A-D touched 2026-12-12; widened 2026-12-18 (the camera sees hole columns down to X -441)
 work_y: [-860, -400]
 pad_offset:          # jaws' centre vs the tool point, fitted 2026-12-17 on 7 runs (rms 1 mm): ~10 mm Y error when R turns ~100 deg
-  xy: [4.86, 4.47]
+  xy: [-1.97, -1.11]   # measured 2026-12-18: jaws centred over a hole at R 0 and R -90 (was [4.86, 4.47], fitted with the old camera)
   r_cal: null   # null = absolute (Orbbec hand-eye gives the true tool point); was -93.0 with the old camera
 work_z: [-160, 900]   # tool point = pad tips: never closer than 7 mm to the table (table_z -166.9)
 cmd_timeout_s: 60
