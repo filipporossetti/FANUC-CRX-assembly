@@ -17,7 +17,7 @@ pick_wpr: [-177.51, 0.53, -71.35]   # gripper vertical, taught in PHYSICAI P[5]
 pick_z: -113.0                      # tool point height when gripping (PHYSICAI P[5])
 approach_mm: 60                     # stop this far above the part before going down
 # Every move target must be inside this box (World, mm), or it is refused.
-work_x: [-340, 400]   # table area (holes A-D touched 2026-12-12) + margin
+work_x: [-420, 400]   # table area: holes A-D touched 2026-12-12; widened 2026-12-18 (the camera sees hole columns down to X -441)
 work_y: [-860, -400]
 pad_offset:          # jaws' centre vs the tool point, fitted 2026-12-17 on 7 runs (rms 1 mm): ~10 mm Y error when R turns ~100 deg
   xy: [4.86, 4.47]
