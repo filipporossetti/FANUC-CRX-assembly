@@ -85,6 +85,9 @@
              transition:opacity var(--t-sheet) linear, transform var(--t-sheet) var(--ease-settle); }
   #loading.on { opacity:1; transform:translate(-50%, 0); }
   .over { position:absolute; display:flex; gap:var(--sp-2); }
+  #inset { position:absolute; left:var(--sp-4); bottom:var(--sp-4); width:30%; border-radius:8px; border:2px solid #fff;
+           box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:pointer; display:none; background:#000; }
+  #inset_l { position:absolute; left:calc(var(--sp-4) + 6px); bottom:calc(var(--sp-4) + 6px); display:none; pointer-events:none; }
   .over.tl { top:var(--sp-4); left:var(--sp-4); } .over.br { bottom:var(--sp-4); right:var(--sp-4); }
   .chip { background:rgba(255,255,255,.92); border-radius:var(--r-chip); padding:6px var(--sp-3); font-size:13px; line-height:18px; font-weight:700;
           box-shadow:var(--shadow-chip); display:inline-flex; align-items:center; gap:var(--sp-2); opacity:0; transition:opacity var(--t-quick) linear; }
@@ -297,6 +300,7 @@
     <canvas id="cv"></canvas>
     <div class="over tl"><span class="chip" id="m_time"></span><span class="chip" id="m_count"></span><span class="chip" id="m_det"></span><span class="chip" id="m_scene"></span><span class="chip warn" id="m_prev" data-i="previewChip"></span></div>
     <div class="over br"><span class="chip" id="legend"></span></div>
+    <img id="inset" alt=""><span class="chip" id="inset_l"></span>
     <div id="loading" data-i="loading"></div>
   </div>
     <div id="target">
@@ -794,6 +798,17 @@ function startLive() {
     im.src = (depthView ? "/api/depth.jpg?" : "/api/frame.jpg?") + Date.now();
   };
   pull();
+  // the other image (depth or colour) small in the corner: click it to swap
+  const ins = $("inset");
+  const pullInset = () => {
+    const im = new Image();
+    im.onload = () => { ins.src = im.src; ins.style.display = "block"; $("inset_l").style.display = "inline-flex";
+                        $("inset_l").textContent = t(depthView ? "colourV" : "depthV"); setTimeout(pullInset, 300); };
+    im.onerror = () => { ins.style.display = "none"; $("inset_l").style.display = "none"; setTimeout(pullInset, 2000); };
+    im.src = (depthView ? "/api/frame.jpg?" : "/api/depth.jpg?") + Date.now();
+  };
+  pullInset();
+  ins.onclick = () => $("b_depth").click();
 }
 
 /* ---------------- drawing on the sheet ---------------- */
