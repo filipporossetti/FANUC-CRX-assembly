@@ -77,22 +77,20 @@ class OrbCam:
         h = int(f.shape[0] * width / f.shape[1])
         return cv2.imencode(".jpg", cv2.resize(f, (width, h)), [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
 
-    def depth_jpeg(self, width=960, near=None, far=None):
+    def depth_jpeg(self, width=960, top_mm=50):
+        """Depth as height above the table (plane fitted, so a tilted camera is fine): table dark blue,
+        parts warm, top_mm and higher red, no reading black."""
         with self.lk:
             d = None if self.dep is None else self.dep.astype(np.float32)
-        if d is None:
+        if d is None or not (d > 0).any():
             return None
-        v = d[d > 0]
-        if not v.size:
-            return None
-        far = far or float(np.percentile(v, 85))       # about the table
-        near = near or far - 100                        # colours cover the 10 cm above it: parts stand out
-        g = np.clip((far - d) / max(far - near, 1) * 255, 0, 255).astype(np.uint8)   # near = warm
+        h = int(d.shape[0] * width / d.shape[1])
+        d = cv2.resize(d, (width, h), interpolation=cv2.INTER_NEAREST)
+        hm, _ = height_map(d, table_plane(d, step=4))
+        g = np.clip(hm / top_mm * 255, 0, 255).astype(np.uint8)
         vis = cv2.applyColorMap(g, cv2.COLORMAP_TURBO)
         vis[d == 0] = 0
-        h = int(vis.shape[0] * width / vis.shape[1])
-        return cv2.imencode(".jpg", cv2.resize(vis, (width, h)), [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
-
+        return cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
 
 class HandEye:
     def __init__(self, intr, M=None, c0=None, zc=None, res=None):
@@ -165,31 +163,46 @@ class HandEye:
 
 
 # ---------------------------------------------------------------- parts from depth
-def table_plane(dep, step=6, iters=3):
-    """Plane through the table (most of the image): depth = a u + b v + c, refit without outliers."""
+def table_plane(dep, step=6, iters=300, tol=6.0, seed=0):
+    """The table seen by the camera: the biggest flat surface in the image. A plane has
+    1/depth = a u + b v + c (exact for a pinhole camera, also when it is tilted). RANSAC on a
+    grid of pixels, then a least-squares refit on its points. Returns (a, b, c)."""
     h, w = dep.shape
     vv, uu = np.mgrid[0:h:step, 0:w:step]
     z = dep[::step, ::step].astype(np.float64)
     m = z > 0
-    U, V, Z = uu[m].astype(float), vv[m].astype(float), z[m]
-    keep = np.ones(len(Z), bool)
-    coef = np.array([0, 0, np.median(Z)])
+    U, V, Zd = uu[m].astype(float), vv[m].astype(float), z[m]
+    if len(Zd) < 50:
+        return np.array([0.0, 0.0, 1.0 / max(float(np.median(Zd)) if len(Zd) else 1000.0, 1.0)])
+    X = np.c_[U, V, np.ones(len(U))]
+    Y = 1.0 / Zd
+    rng = np.random.default_rng(seed)
+    best, best_n = None, -1
     for _ in range(iters):
-        if keep.sum() < 50:
-            break
-        X = np.c_[U[keep], V[keep], np.ones(keep.sum())]
-        coef, *_ = np.linalg.lstsq(X, Z[keep], rcond=None)
-        r = Z - (coef[0] * U + coef[1] * V + coef[2])
-        s = 1.4826 * np.median(np.abs(r[keep])) + 1.0
-        keep = np.abs(r) < 3 * s
+        idx = rng.choice(len(U), 3, replace=False)
+        try:
+            c = np.linalg.solve(X[idx], Y[idx])
+        except np.linalg.LinAlgError:
+            continue
+        pred = X @ c
+        ok = pred > 0
+        inl = ok & (np.abs(Zd - 1.0 / np.where(ok, pred, 1)) < tol)
+        n = int(inl.sum())
+        if n > best_n:
+            best, best_n = inl, n
+    coef, *_ = np.linalg.lstsq(X[best], Y[best], rcond=None)
     return coef
 
 
+def plane_depth(coef, u, v):
+    return 1.0 / (coef[0] * u + coef[1] * v + coef[2])
+
+
 def height_map(dep, coef):
-    """Height above the table (mm) per pixel, 0 where there is no depth."""
+    """Height above the table (mm, along the line of sight) per pixel, 0 where there is no depth."""
     h, w = dep.shape
     vv, uu = np.mgrid[0:h, 0:w]
-    tz = coef[0] * uu + coef[1] * vv + coef[2]
+    tz = plane_depth(coef, uu, vv).astype(np.float32)
     hm = (tz - dep.astype(np.float32)).astype(np.float32)
     hm[dep == 0] = 0
     return hm, tz
@@ -201,7 +214,7 @@ def _hex_like(cnt):
     return len(ap) == 6
 
 
-def find_parts(col, dep, he, pose, heights, min_h=6.0):
+def find_parts(col, dep, he, pose, heights, min_h=12.0):
     """Parts standing on the table, from the depth image. -> list of dicts like the YOLO detections
     (cls, conf, box, u, v, x, y, z_top, h, angle, period)."""
     import orient
@@ -257,7 +270,7 @@ class DepthCal:
     """One frame of the wrist Orbbec as a 'calibration' for the GUI's detection code:
     to_robot(u, v) uses the measured depth at that pixel and the robot pose of the frame."""
 
-    def __init__(self, he, dep, pose, min_h=6.0):
+    def __init__(self, he, dep, pose, min_h=10.0):
         self.he, self.dep, self.pose, self.min_h = he, dep, list(pose), min_h
         self.coef = table_plane(dep)
         self.hm, self.tz = height_map(dep, self.coef)
@@ -269,7 +282,7 @@ class DepthCal:
         p = p[p > 0]
         if p.size:
             return float(np.median(p))
-        return float(self.coef[0] * u + self.coef[1] * v + self.coef[2])
+        return float(plane_depth(self.coef, u, v))
 
     def centre(self, box, hwin=None):
         """Centre of the part's top surface inside a detection box: (u, v, top depth, height) or None.
@@ -310,7 +323,7 @@ class DepthCal:
         return self.he.dir_world(ang_img, self.pose)
 
 
-def blob_centre(dep, intr, min_h=6.0):
+def blob_centre(dep, intr, min_h=12.0):
     """The biggest object standing on the table (not touching the image border), for the hand-eye
     calibration: (u, v, top depth mm, table depth mm at that pixel, height mm) or None."""
     coef = table_plane(dep)
@@ -335,4 +348,4 @@ def blob_centre(dep, intr, min_h=6.0):
     d = dep[sel]
     d = d[d > 0]
     u, v = float(uu.mean()), float(vv.mean())
-    return u, v, float(np.median(d)), float(coef[0] * u + coef[1] * v + coef[2]), top
+    return u, v, float(np.median(d)), float(plane_depth(coef, u, v)), top
