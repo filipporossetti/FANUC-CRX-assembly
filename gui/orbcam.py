@@ -430,7 +430,30 @@ class DepthCal:
         return self.he.dir_world(ang_img, self.pose, u, v, float(on_plane(i, self.coef, u, v, h)[2]))
 
 
-def blobs(dep, min_h=12.0, min_area=4000):
+def dark_centre(col, box, pad=15):
+    """Centre of the dark part inside box (x, y, w, h) of the colour image: the parts are black on a light
+    table, so the colour outline is much sharper than the depth. None if unclear."""
+    x, y, w, h = box
+    H, W = col.shape[:2]
+    x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
+    g = cv2.cvtColor(col[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    g = cv2.GaussianBlur(g, (5, 5), 0)
+    _, m = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, lab, st, cen = cv2.connectedComponentsWithStats(m)
+    if n < 2:
+        return None
+    k = 1 + int(np.argmax(st[1:, 4]))
+    if st[k, 4] < 0.3 * w * h:
+        return None
+    cs, _ = cv2.findContours((lab == k).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    mm = cv2.moments(max(cs, key=cv2.contourArea))          # filled outline: the hole does not matter
+    if mm["m00"] == 0:
+        return None
+    return float(mm["m10"] / mm["m00"] + x0), float(mm["m01"] / mm["m00"] + y0)
+
+
+def blobs(dep, min_h=12.0, min_area=4000, col=None):
     """Objects standing on the table (not touching the image border): table coef and
     [(u, v, height mm, area px)], centre of each object's top surface."""
     coef = table_plane(dep)
@@ -451,5 +474,11 @@ def blobs(dep, min_h=12.0, min_area=4000):
             continue                                  # not a part (gripper, arm, ...)
         sel = comp & (hm > top - 6)
         vv, uu = np.nonzero(sel)
-        out.append((float(uu.mean()), float(vv.mean()), top, int(area)))
+        u, v = float(uu.mean()), float(vv.mean())
+        if col is not None:
+            c = dark_centre(col, (int(x), int(y), int(bw), int(bh)))
+            if c is None:
+                continue
+            u, v = c
+        out.append((u, v, top, int(area)))
     return coef, out

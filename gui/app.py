@@ -590,7 +590,16 @@ class App:
             pose = q
             if dep is None:
                 continue
-            coef, bl = blobs(dep)
+            coef, bl = blobs(dep, col=col)
+            try:
+                cd = ROOT / "data" / "camera" / "calib"
+                cd.mkdir(parents=True, exist_ok=True)
+                import cv2
+                cv2.imwrite(str(cd / f"{i:02d}.jpg"), col, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                np.save(cd / f"{i:02d}_depth.npy", dep)
+                (cd / f"{i:02d}_pose.json").write_text(json.dumps(q))
+            except Exception:
+                pass
             if tracks is None:
                 tracks = {k: (b[0], b[1]) for k, b in enumerate(bl)}
                 self.log(f"calibration: following {len(tracks)} part(s) in the picture")
@@ -1283,7 +1292,7 @@ def serve(app, port):
                 return self._send(200, {"ok": True})
             if self.path.split("?")[0] == "/api/label/export":
                 import labels
-                out = {"wrist": "yolo_wrist", "ext": "yolo_ext"}.get(labels.SET, "yolo_parts")
+                out = {"wrist": "yolo_wrist", "ext": "yolo_ext", "orbbec": "yolo_orb"}.get(labels.SET, "yolo_parts")
                 return self._send(200, {"ok": True, "n": labels.export(ROOT / "data" / out)})
             try:
                 self._send(200, app.handle(self.path, body))
