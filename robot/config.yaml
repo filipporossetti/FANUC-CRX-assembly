@@ -94,7 +94,8 @@ orbcam:
   radius: {ring: 38}                     # outer radius on the table (mm), fitted on close-ups 2026-12-18
   refine:                                # re-centre on the part when stopped just above it
     on: true
-    look_dz: 100                         # look from 10 cm higher with the part in the middle of the picture
+    look_dz: 0                           # 0 = measure right where it stopped (no going up)
+    use_xy: false                        # home-photo position is good (2026-12-18); the close-up corrects only the rotation
     use_angle: true                      # close-up rotation (the home photo's ring angle was 90 deg off, 2026-12-18)
     tol_mm: 1.5
     tol_deg: 2

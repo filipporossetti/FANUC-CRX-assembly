@@ -572,6 +572,8 @@ class App:
             return None
         _, u, v, px, py, box = best
         out = {"x": px, "y": py}
+        if not (oc.get("refine") or {}).get("use_xy", True):
+            out = {"x": x, "y": y}                     # keep the home photo's position, correct only the rotation
         e = orient.edge_angle(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY), box, name)
         ang = float(cal.dir_world(e[0], u, v, h) % e[1]) if e is not None else None
         if ang is not None and (oc.get("refine") or {}).get("use_angle", False):
