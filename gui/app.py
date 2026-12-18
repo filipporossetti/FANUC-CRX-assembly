@@ -145,7 +145,7 @@ class App:
                 from orbcam import OrbCam, HandEye
                 oc = self.cmd.cfg.get("orbcam") or {}
                 self.ext = OrbCam(oc.get("url", "http://127.0.0.1:8805"), self.log)
-                hp = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
+                hp = ROOT / oc.get("handeye", "data/camera/handeye.json")
                 if hp.exists():
                     self.he = HandEye.load(hp)
                     self.log(f"Orbbec hand-eye calibration loaded ({self.he.res and round(self.he.res['mean_mm'], 2)} mm)")
@@ -187,6 +187,20 @@ class App:
 
     # -- read-only status ---------------------------------------------------
     def status(self):
+        """Cached for 1.5 s: the controller's web pages are slow (each read up to seconds) and several
+        things ask at once; only the cheap fields are always fresh."""
+        now = time.time()
+        c = getattr(self, "_st", None)
+        if c and now - self._st_t < 1.5:
+            c = dict(c)
+            c.update({"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
+                      "task": self.task, "screw": self.cmd.progress})
+            return c
+        out = self._status()
+        self._st, self._st_t = out, time.time()
+        return out
+
+    def _status(self):
         out = {"dry_run": self.cmd.dry_run, "busy": self.busy, "log": self.logs[-40:], "img_seq": self.img_seq,
                "detector": self.det_name, "task": self.task, "ext": self.ext is not None,
                "ext_ok": bool(self.ext and self.ext.ok), "at_view": self.at_view,
@@ -306,9 +320,9 @@ class App:
         """The fixed camera watches the table all the time: detect the parts about once a second.
         (The automatic stop when a part disappeared was removed on 2026-12-17: it stopped the robot by mistake.)"""
         while True:
-            time.sleep(0.8)
-            if self.busy in ("snap", "image"):
-                continue
+            time.sleep(0.8 if not self.orb else 2.0)
+            if self.busy is not None:
+                continue              # an action is running: it reads the robot itself, don't add load
             self.at_view = self._at_view()
             if not self.at_view:
                 continue              # the camera is moving with the arm: its positions would be wrong
@@ -565,10 +579,15 @@ class App:
             q = list(p0)
             q[0] += dx; q[1] += dy; q[2] += dz; q[5] = tasklib._norm(q[5] + dr)
             c.check_pose(q)
-            if i:
-                c.send(fanuc_cmd.LINEAR, q)
-            time.sleep(0.5)
-            col, dep, pose = self._still_pair()
+            try:
+                if i:
+                    c.send(fanuc_cmd.LINEAR, q)
+                time.sleep(0.6)                   # stopped at q (fine move): the pose is q, no slow read needed
+                col, dep = self.ext.pair()
+            except Exception as e:
+                self.log(f"calibration {i + 1}/{len(path)}: {str(e)[:80]} - stopping here, fitting what was measured")
+                break
+            pose = q
             if dep is None:
                 continue
             coef, bl = blobs(dep)
@@ -586,15 +605,25 @@ class App:
                     tracks[k] = (b[0], b[1])
             if seen:
                 frames.append({"pose": list(pose), "plane": plane_nd(coef, intr), "parts": seen})
+                try:
+                    (ROOT / "data" / "camera").mkdir(parents=True, exist_ok=True)
+                    (ROOT / "data" / "camera" / "calib_frames.json").write_text(json.dumps(
+                        [{"pose": f["pose"], "plane": [f["plane"][0].tolist(), f["plane"][1]],
+                          "parts": {str(k): v for k, v in f["parts"].items()}} for f in frames]))
+                except Exception:
+                    pass
             if i % 5 == 0:
                 self.log(f"calibration {i + 1}/{len(path)}: {len(seen)} part(s) seen")
-        c.send(fanuc_cmd.LINEAR, list(p0))
+        try:
+            c.send(fanuc_cmd.LINEAR, list(p0))
+        except Exception as e:
+            self.log(f"(could not send the robot back home: {e})")
         if len(frames) < 10:
             raise RuntimeError(f"Only {len(frames)} good views: keep the parts in view and retry.")
         self.log(f"calibration: fitting on {len(frames)} views…")
         he, pts = HandEye.fit(frames, intr, t["table_z"])
         oc = c.cfg.get("orbcam") or {}
-        path_ = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
+        path_ = ROOT / oc.get("handeye", "data/camera/handeye.json")
         path_.parent.mkdir(parents=True, exist_ok=True)
         he.save(path_, {"frames": [{"pose": f["pose"], "plane": [f["plane"][0].tolist(), f["plane"][1]],
                                      "parts": {str(k): v for k, v in f["parts"].items()}} for f in frames],
