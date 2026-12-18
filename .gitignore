@@ -1,5 +1,17 @@
-data/
+# data/ holds photos, datasets and training runs (about 1 GB): not in git,
+# except the few files a fresh install needs to run (see docs/02_install.md, step 6)
+data/*
 !data/.gitkeep
+!data/calib_wide/
+data/calib_wide/*
+!data/calib_wide/calib_wide.json
+!data/models/
+data/models/*
+!data/models/wrist.pt
+!data/camera/
+data/camera/*
+!data/camera/handeye.json
+!data/labels_wrist/
 __pycache__/
 *.pyc
 .venv/
