@@ -93,8 +93,9 @@ orbcam:
   heights: {ring: 20, hex: 28.6, base: 29.6, base_ring: 29.6, assembled: 39.4}   # measured part heights (mm)
   refine:                                # re-centre on the part when stopped just above it
     on: true
+    use_angle: false                     # close-up rotation is logged only (inner-wall stripes confuse it); the home photo's is used
     tol_mm: 0.7
     tol_deg: 2
     tries: 3
-    max_mm: 20                           # a bigger correction is not trusted (probably the wrong object)
-    search_mm: 30
+    max_mm: 40                           # a bigger correction is not trusted (probably the wrong object)
+    search_mm: 50                        # look this far around the expected place

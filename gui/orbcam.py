@@ -118,24 +118,31 @@ def rotvec_matrix(v):
 class HandEye:
     """Camera on the wrist, any mounting angle: X = camera-to-tool 4x4 (from calibrate)."""
 
-    def __init__(self, intr, X=None, res=None):
+    def __init__(self, intr, X=None, res=None, k=None):
         self.intr = intr
         self.X = np.array(X, float) if X is not None else None
         self.res = res
+        self.k = np.array(k if k is not None else [0.0, 0.0], float)   # radial lens distortion k1, k2
         self.ok = X is not None
 
     @classmethod
     def load(cls, path):
         d = json.loads(open(path).read())
-        return cls(d["intr"], d["X"], d.get("res"))
+        return cls(d["intr"], d["X"], d.get("res"), d.get("k"))
 
     def save(self, path, extra=None):
-        d = {"intr": self.intr, "X": self.X.tolist(), "res": self.res, **(extra or {})}
+        d = {"intr": self.intr, "X": self.X.tolist(), "k": self.k.tolist(), "res": self.res, **(extra or {})}
         open(path, "w").write(json.dumps(d, indent=1))
 
     def ray(self, u, v):
         i = self.intr
-        return np.array([(u - i["cx"]) / i["fx"], (v - i["cy"]) / i["fy"], 1.0])
+        xd, yd = (u - i["cx"]) / i["fx"], (v - i["cy"]) / i["fy"]
+        x, y = xd, yd
+        for _ in range(8):                    # undo the lens distortion
+            r2 = x * x + y * y
+            f = 1 + self.k[0] * r2 + self.k[1] * r2 * r2
+            x, y = xd / f, yd / f
+        return np.array([x, y, 1.0])
 
     def cam(self, u, v, z):
         return self.ray(u, v) * z
@@ -163,7 +170,17 @@ class HandEye:
         if q[2] <= 1:
             return None
         i = self.intr
-        return [float(q[0] / q[2] * i["fx"] + i["cx"]), float(q[1] / q[2] * i["fy"] + i["cy"])]
+        a, b = q[0] / q[2], q[1] / q[2]
+        r2 = a * a + b * b
+        f = 1 + self.k[0] * r2 + self.k[1] * r2 * r2
+        return [float(a * f * i["fx"] + i["cx"]), float(b * f * i["fy"] + i["cy"])]
+
+    def on_table(self, u, v, pose, h, table_z):
+        """World point where pixel (u, v)'s ray meets the plane h mm above the table (no depth needed)."""
+        T = self.cam_to_world(pose)
+        r = T[:3, :3] @ self.ray(u, v)
+        s = (table_z + h - T[2, 3]) / r[2]
+        return T[:3, 3] + s * r
 
     def tcp_image(self, pose, below=0.0):
         """Pixel of the point `below` mm under the tool point (what the gripper is above)."""
@@ -413,7 +430,15 @@ class DepthCal:
         d = d[d > 0]
         return float(uu.mean() + x0), float(vv.mean() + y0), float(np.median(d)) if d.size else None, top
 
+    table_z = -166.9
+
     def to_robot(self, u, v, z=None, h=None):
+        if h is not None:                    # colour pixel + known height: no depth needed (it is noisy)
+            p = self.he.on_table(u, v, self.pose, h, self.table_z)
+            return float(p[0]), float(p[1])
+        return self._to_robot_depth(u, v, z, h)
+
+    def _to_robot_depth(self, u, v, z=None, h=None):
         """Pixel -> table XY. With h (part height, mm) the point is the ray on the table plane raised by h:
         the plane is fitted on thousands of pixels, much steadier than one depth reading."""
         if h is not None:
@@ -427,7 +452,10 @@ class DepthCal:
         i = self.he.intr
         u = i["cx"] if u is None else u
         v = i["cy"] if v is None else v
-        return self.he.dir_world(ang_img, self.pose, u, v, float(on_plane(i, self.coef, u, v, h)[2]))
+        p = self.he.on_table(u, v, self.pose, h, self.table_z)
+        T = self.he.cam_to_world(self.pose)
+        z = float((np.linalg.inv(T) @ np.r_[p, 1.0])[2])
+        return self.he.dir_world(ang_img, self.pose, u, v, z)
 
 
 def dark_centre(col, box, pad=15):

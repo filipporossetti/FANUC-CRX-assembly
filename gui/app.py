@@ -468,6 +468,7 @@ class App:
             (folder / f"{stem}_pose.json").write_text(json.dumps([float(v) for v in pose]))
             self.log(f"photo saved: orbsnaps/{stem}.png ({len(list(folder.glob('2*.png')))} in total)")
         cal = DepthCal(self.he, dep, pose)
+        cal.table_z = self.cmd.cfg["task"]["table_z"]
         self.frame_pose = list(pose)
         img = Image.fromarray(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY))
         self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "wrist Orbbec"},
@@ -501,51 +502,74 @@ class App:
         return out
 
     def refine(self, key, x, y):
-        """Robot stopped above a part (or above where the held part goes): measure that part again with
-        the wrist camera. -> {x, y, angle, period} or None (not seen: keep the planned position)."""
+        """Robot stopped just above a part (or above where the held part goes): find that part again in the
+        colour image (dark outline on the light table) and return its position {x, y, angle, period}, or
+        None if it is not seen. Close up, a pixel is a fraction of a mm."""
         if self.cmd.dry_run or self.he is None or self.ext is None:
             return None
-        import cv2
-        time.sleep(0.25)                              # let the arm settle
-        col, dep, pose = self._still_pair()
-        if col is None or abs(abs(pose[3]) - 180) > 1.5 or abs(pose[4]) > 1.5:
+        import cv2, orient
+        from orbcam import DepthCal
+        time.sleep(0.3)                               # let the arm settle
+        p0, _ = self.cmd.current()
+        col, dep = self.ext.pair()
+        if col is None:
             return None
+        pose = p0
         oc = self.cmd.cfg.get("orbcam") or {}
-        hs = oc.get("heights") or {}
         name = {"base_ring": "base"}.get(key, key)
-        hh = hs.get(key, hs.get(name, 25))
-        dets = self._orb_dets(col, dep, pose, (max(6, hh - 7), hh + 7))   # the jaws are higher: left out
-        want = {"base": ("base", "base_ring"), "base_ring": ("base_ring", "base")}.get(key, (key,))
+        h = self._part_h(name)
+        cal = DepthCal(self.he, dep, pose)
+        cal.table_z = self.cmd.cfg["task"]["table_z"]
+        g = cv2.GaussianBlur(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        _, m = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+        cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        H, W = g.shape
+        search = (oc.get("refine") or {}).get("search_mm", 50)
         best = None
-        for d in dets:
-            dist = float(np.hypot(d["x"] - x, d["y"] - y))
-            if dist > (oc.get("refine") or {}).get("search_mm", 30):
-                continue
-            score = dist - (10 if d.get("cls") in want else 0)
-            if best is None or score < best[0]:
-                best = (score, d)
+        for c in cs:
+            if cv2.contourArea(c) < 3000:
+                continue                              # table holes, dirt
+            bx, by, bw, bh = cv2.boundingRect(c)
+            if bx <= 1 or by <= 1 or bx + bw >= W - 1 or by + bh >= H - 1:
+                continue                              # cut by the image border (or the gripper)
+            mm = cv2.moments(c)
+            u, v = mm["m10"] / mm["m00"], mm["m01"] / mm["m00"]
+            px, py = cal.to_robot(u, v, h=h)
+            wx = np.subtract(cal.to_robot(bx, v, h=h), cal.to_robot(bx + bw, v, h=h))
+            size = float(np.hypot(*wx))
+            if not 25 <= size <= 90:
+                continue                              # not a part: a jaw pad, a shadow, the table edge
+            dist = float(np.hypot(px - x, py - y))
+            if dist < search and (best is None or dist < best[0]):
+                best = (dist, u, v, px, py, (bx, by, bw, bh))
         try:
             LOOKS.mkdir(parents=True, exist_ok=True)
             stem = time.strftime(f"%Y%m%d_%H%M%S_{key}")
             cv2.imwrite(str(LOOKS / f"{stem}.jpg"), col, [cv2.IMWRITE_JPEG_QUALITY, 90])
-            np.save(LOOKS / f"{stem}_depth.npy", dep)
+            (LOOKS / f"{stem}_pose.json").write_text(json.dumps([float(a) for a in pose]))
         except Exception:
             pass
         if best is None:
-            self.log(f"camera: {key} not seen near X={x:.1f} Y={y:.1f}")
+            self.log(f"camera: {key} not seen within {search} mm of X={x:.1f} Y={y:.1f}")
             return None
-        d = best[1]
-        out = {"x": d["x"], "y": d["y"]}
-        if d.get("angle") is not None:
-            out["angle"], out["period"] = d["angle"], d["period"]
+        _, u, v, px, py, box = best
+        out = {"x": px, "y": py}
+        e = orient.edge_angle(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY), box, name)
+        ang = float(cal.dir_world(e[0], u, v, h) % e[1]) if e is not None else None
+        if ang is not None and (oc.get("refine") or {}).get("use_angle", False):
+            out["angle"], out["period"] = ang, e[1]
+        self.log(f"camera close-up: {key} at X={px:.1f} Y={py:.1f}"
+                 + (f" (angle {ang:.0f}, not used)" if ang is not None and "angle" not in out else ""))
         return out
 
     def _part_h(self, cls, measured=None):
-        """Height of a part's top above the table: the measured value from config, else the depth's."""
+        """Height used to place a part's outline centre: half the part's height (the outline seen by the
+        tilted camera spans its top and its bottom)."""
         hs = (self.cmd.cfg.get("orbcam") or {}).get("heights") or {}
         if cls in hs:
-            return float(hs[cls])
-        return float(measured) if measured is not None else 0.0
+            return float(hs[cls]) / 2
+        return float(measured) / 2 if measured is not None else 0.0
 
     def calibrate_handeye(self):
         """Automatic camera calibration from home: the parts stay on the table, the robot shifts, rises and
@@ -711,11 +735,11 @@ class App:
                     # it is used only for the rotation.
                     u, v = bx + bw / 2, by + bh / 2
                     if hasattr(cal, "centre"):
-                        # Orbbec: centre of the part's top surface, measured in the depth image
-                        cc = cal.centre(d["box"], (6, 60))
+                        # Orbbec: centre of the part's dark outline in the colour image (depth is too noisy)
+                        from orbcam import dark_centre
+                        cc = dark_centre(colour, tuple(int(round(a)) for a in d["box"]))
                         if cc:
-                            u, v = cc[0], cc[1]
-                            d["z_cam"], d["h"] = cc[2], round(cc[3], 1)
+                            u, v = cc
                     if False and cls in ("ring", "base", "base_ring"):   # off: the circle caught table holes (ring 5-11 mm off); the box was right once the jaw offset is compensated
                         # round parts with two flats: the YOLO box is loose (up to 40 px larger than the part,
                         # 11 mm off on 2026-12-17); the circle around the dark outline is the part itself
