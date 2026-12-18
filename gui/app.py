@@ -253,6 +253,25 @@ class App:
                     return ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
                 (a1, b1), (a0, b0) = rot(gr), (rot(po["r_cal"]) if po.get("r_cal") is not None else (0.0, 0.0))
                 gx, gy = gx + (a1 - a0), gy + (b1 - b0)
+            if self.orb:
+                p = out["pose"]
+                self.live_pose = [p[k] for k in "XYZWPR"]
+                # where each detected part is in the live picture now (detections come from the last photo)
+                hs = (self.cmd.cfg.get("orbcam") or {}).get("heights") or {}
+                tz = self.cmd.cfg["task"]["table_z"]
+                def uvs(d):
+                    if "x" not in d or self.he is None or not self.frame_pose:
+                        return None
+                    z = tz + float(hs.get(d.get("cls"), 0))
+                    a = self.he.to_image(d["x"], d["y"], z, self.live_pose)
+                    b = self.he.to_image(d["x"] + 20, d["y"], z, self.live_pose)
+                    a0 = self.he.to_image(d["x"], d["y"], z, self.frame_pose)
+                    b0 = self.he.to_image(d["x"] + 20, d["y"], z, self.frame_pose)
+                    if not (a and b and a0 and b0):
+                        return None
+                    s = float(np.hypot(b[0] - a[0], b[1] - a[1]) / max(np.hypot(b0[0] - a0[0], b0[1] - a0[1]), 1e-6))
+                    return [a[0], a[1], s]
+                out["dets_uv"] = [uvs(d) for d in ((self.last or {}).get("dets") or [])]
             out["grip_uv"] = self.to_image(gx, gy) if out["pose"]["Z"] < 400 else None
             out["connected"] = True
         except Exception as e:
@@ -978,11 +997,12 @@ class App:
     def to_image(self, x, y, cls=None):
         """Image pixel (u, v) of robot point (x, y) at the height of part `cls` (inverse of locate)."""
         if self.orb:
-            if self.he is None or not self.frame_pose:
+            pose = getattr(self, "live_pose", None) or self.frame_pose   # the live picture moves with the robot
+            if self.he is None or not pose:
                 return None
             t = self.cmd.cfg["task"]
             hh = ((self.cmd.cfg.get("orbcam") or {}).get("heights") or {}).get(cls, 0) if cls else 0
-            return self.he.to_image(x, y, t["table_z"] + hh, self.frame_pose)
+            return self.he.to_image(x, y, t["table_z"] + hh, pose)
         if not getattr(self, "an", None):
             return None
         cal, k, ext = self.an

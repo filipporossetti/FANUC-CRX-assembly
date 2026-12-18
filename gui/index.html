@@ -891,9 +891,12 @@ function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, T.ox, T.oy, last.w * T.k, last.h * T.k);
-  const dets = (S && S.ext && !S.at_view) ? [] : last.dets;      // wrist camera moving: positions not valid
+  const moved = S && S.dets_uv;                                   // Orbbec: follow the parts as the camera moves
+  const dets = moved ? last.dets.filter((d, i) => S.dets_uv[i]) : ((S && S.ext && !S.at_view) ? [] : last.dets);
   const items = dets.map((det, i) => {
-    const [bx, by, bw, bh] = det.box, [x, y] = P(bx, by);
+    let [bx, by, bw, bh] = det.box;
+    if (moved) { const uv = S.dets_uv[last.dets.indexOf(det)]; bw *= uv[2]; bh *= uv[2]; bx = uv[0] - bw / 2; by = uv[1] - bh / 2; }
+    const [x, y] = P(bx, by);
     if (det.ignored) return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:"#9aa3ad", text:t("ignored")};
     return {box:{x, y, w:bw * T.k, h:bh * T.k}, color:det.in_box ? C.ok : C.stop,
             text: det.cls ? `${t("cls")[det.cls] || det.cls}${det.angle != null ? "  " + fmt(det.angle, 0) + "°" : ""}   ${fmt(det.x, 0)}, ${fmt(det.y, 0)}`
