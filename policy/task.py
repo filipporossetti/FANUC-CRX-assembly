@@ -117,6 +117,7 @@ class Runner:
         self.focus = None      # target the gripper is currently aligned on (for nudges)
         self.look_fn = None    # wrist camera straight above a part: (name, x, y) -> {x, y, angle, period} or None
         self.looked = set()
+        self.refine_fn = None  # Orbbec on the wrist, robot stopped: (key, x, y) -> {x, y, angle, period} or None
 
     def _look(self, key):
         """Refine a part's position with the wrist camera (once per part)."""
@@ -129,6 +130,47 @@ class Runner:
         self.looked.add(key)
         if r:
             self.parts[key] = {**d, **r}
+
+    def _recentre(self, key, place=None):
+        """Robot stopped just above part `key` (or above it holding `place`): measure the part again with the
+        wrist camera and move straight over it if it is off. Repeats until it is within tolerance."""
+        rc = (self.cfg.get("orbcam") or {}).get("refine") or {}
+        if not self.refine_fn or not rc.get("on", True) or key not in self.parts:
+            return
+        tol, tol_r, big = rc.get("tol_mm", 0.7), rc.get("tol_deg", 2.0), rc.get("max_mm", 20)
+        for i in range(rc.get("tries", 3)):
+            d = self.parts[key]
+            m = self.refine_fn(key, d["x"], d["y"])
+            if not m:
+                self.log(f"recentre {key}: not seen by the camera, keeping the position")
+                return
+            dx, dy = m["x"] - d["x"], m["y"] - d["y"]
+            da = 0.0
+            if m.get("angle") is not None and d.get("angle") is not None:
+                per = m.get("period") or d.get("period") or 360
+                da = (m["angle"] - d["angle"] + per / 2) % per - per / 2
+            dist = (dx * dx + dy * dy) ** 0.5
+            if dist > big:
+                self.log(f"recentre {key}: camera says {dist:.1f} mm away, too far to trust: keeping the position")
+                return
+            if dist < tol and abs(da) < tol_r:
+                self.log(f"recentre {key}: centred (off by {dist:.1f} mm, {da:+.1f} deg)")
+                return
+            new = {**d, "x": m["x"], "y": m["y"]}
+            if m.get("angle") is not None:
+                new["angle"] = d["angle"] + da if d.get("angle") is not None else m["angle"]
+                new["period"] = m.get("period", d.get("period"))
+            self.parts[key] = new
+            p, _ = self.cmd.current()
+            if place:
+                tg, r, _ = self._place_target(place)
+            else:
+                tg, r, _ = self._pick_target(key)
+            q = self.cmd._vertical(tg["x"], tg["y"], p[2], r)
+            self.cmd.check_pose(q)
+            self.log(f"recentre {key} ({i + 1}): moving {dx:+.1f} {dy:+.1f} mm, {da:+.1f} deg")
+            self.cmd.send(LINEAR, q)
+        self.log(f"recentre {key}: still not within {tol} mm after {rc.get('tries', 3)} tries, check by eye")
 
     def _apply(self, key, x, y, r):
         dx, dy, dr = self.off.get(key, (0.0, 0.0, 0.0, 0.0))[:3]
@@ -261,6 +303,7 @@ class Runner:
             if p[2] < zh + 20:          # low (e.g. next to a part): rise first, so the move cannot sweep across it
                 c.send(LINEAR, [p[0], p[1], zh + 40] + list(p[3:]))
             c.send(LINEAR, c._vertical(d["x"], d["y"], zh, r))
+            self._recentre(name)
             return
         if sid in ("grasp_ring", "grasp_hex"):
             # down, grip, then straight to just above where the part goes (no stop in between)
@@ -278,6 +321,7 @@ class Runner:
             self.log(f"{sid}: lift and carry to X={tg['x']:.1f} Y={tg['y']:.1f} R={r2:.1f}, Z={zh:.1f}")
             c.send(LINEAR, c._vertical(d["x"], d["y"], travel, r))
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], zh, r2))
+            self._recentre("base" if name == "ring" else ("base_ring" if "base_ring" in self.parts else "base"), place=name)
             return
         if sid in ("hover_base", "hover_base_ring"):
             name = "ring" if sid == "hover_base" else "hex"
@@ -286,6 +330,7 @@ class Runner:
             zh = z0 + t["seat"][name] + t["parts"][name]["height"] + 5 + t["parts"][name]["grip"]
             self.log(f"{sid}: down to Z={zh:.1f} (held {name} just above its seat)")
             c.send(LINEAR, c._vertical(tg["x"], tg["y"], zh, r))
+            self._recentre("base" if name == "ring" else ("base_ring" if "base_ring" in self.parts else "base"), place=name)
             return
         if sid in ("above_base", "above_base_ring"):
             name = "ring" if sid == "above_base" else "hex"

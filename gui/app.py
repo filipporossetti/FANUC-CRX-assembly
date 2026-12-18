@@ -137,10 +137,25 @@ class App:
         self.cal = Calib.load(ROOT / "data" / "calib_wide" / "calib_wide.json")   # robot camera, wide snap pose
         ex = self.cmd.cfg.get("extcam")
         self.ext = None
+        self.he = None                # Orbbec hand-eye calibration (camera -> tool)
+        self.orb = bool(ex and ex.get("mode") == "orbbec")
+        self.frame_pose = None        # robot pose of the last analysed Orbbec frame
         if ex and not os.environ.get("NO_EXTCAM"):
-            self.ext = ExtCam(ex.get("index", 0), self.log)
-            self.cal_ext = Calib.load(ROOT / ex["calib"])
-            self.ext_c = np.array(ex["cam"], float)
+            if self.orb:
+                from orbcam import OrbCam, HandEye
+                oc = self.cmd.cfg.get("orbcam") or {}
+                self.ext = OrbCam(oc.get("url", "http://127.0.0.1:8805"), self.log)
+                hp = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
+                if hp.exists():
+                    self.he = HandEye.load(hp)
+                    self.log(f"Orbbec hand-eye calibration loaded ({self.he.res and round(self.he.res['mean_mm'], 2)} mm)")
+                else:
+                    self.log("Orbbec camera not calibrated yet: put a part under the gripper and press Camera calibration")
+                self.cal_ext, self.ext_c = None, None
+            else:
+                self.ext = ExtCam(ex.get("index", 0), self.log)
+                self.cal_ext = Calib.load(ROOT / ex["calib"])
+                self.ext_c = np.array(ex["cam"], float)
         self.alock = threading.Lock()
         # two-camera mode: the wrist camera looks straight down at a part before the robot works on it
         lk = self.cmd.cfg.get("look") or {}
@@ -200,6 +215,13 @@ class App:
                     out["wrist_flipped"] = True
             wj = (self.cmd.cfg.get("extcam") or {}).get("view_joints") or self.cmd.cfg.get("work_joints")
             out["at_home"] = bool(wj and js and len(js) == 6 and max(abs(js[k] - wj[k]) for k in range(6)) < 1.0)
+            hp = (self.cmd.cfg.get("orbcam") or {}).get("home") if self.orb else None
+            if hp:
+                P = out["pose"]
+                out["at_home"] = (abs(P["X"] - hp["x"]) < 2 and abs(P["Y"] - hp["y"]) < 2
+                                  and abs(P["Z"] - (self.cmd.cfg["task"]["table_z"] + hp["h"])) < 2)
+            out["cam_ok"] = bool(self.ext and self.ext.ok)
+            out["cam_calibrated"] = self.he is not None if self.orb else None
             out["cmd_reg"] = self.cmd.state()
             al = re.sub(r"<[^>]*>", "", self.robot.get("/md/erract.ls").text)
             al = al.split("ERRACT.LS")[-1].splitlines()[1:]
@@ -215,7 +237,7 @@ class App:
                 def rot(a):
                     a = math.radians(a)
                     return ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
-                (a1, b1), (a0, b0) = rot(gr), rot(po["r_cal"])
+                (a1, b1), (a0, b0) = rot(gr), (rot(po["r_cal"]) if po.get("r_cal") is not None else (0.0, 0.0))
                 gx, gy = gx + (a1 - a0), gy + (b1 - b0)
             out["grip_uv"] = self.to_image(gx, gy) if out["pose"]["Z"] < 400 else None
             out["connected"] = True
@@ -262,6 +284,15 @@ class App:
     def _at_view(self):
         """Wrist camera: the calibration holds only with the robot at the view pose."""
         ex = self.cmd.cfg.get("extcam") or {}
+        if self.orb:
+            # Orbbec on the wrist: usable from any pose with the gripper vertical, once calibrated
+            if self.he is None:
+                return False
+            try:
+                p, _ = self.cmd.current()
+            except Exception:
+                return False
+            return abs(abs(p[3]) - 180) < 1.5 and abs(p[4]) < 1.5
         if ex.get("mode") != "wrist":
             return True
         try:
@@ -369,6 +400,8 @@ class App:
         """Analyse the current frame of the fixed camera (no robot move). save=True keeps the frame
         (data/extsnaps) and logs it; the continuous watch does neither."""
         import cv2
+        if self.orb:
+            return self._grab_orb(save)
         f = None
         for _ in range(40):
             f = self.ext.latest(0.5)
@@ -388,6 +421,159 @@ class App:
         img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
         self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "external camera"},
                      cal=self.cal_ext, k=1.0, ext=True, quiet=not save, colour=f)
+
+    # -- Orbbec on the wrist -----------------------------------------------
+    def _still_pair(self):
+        """Colour + depth taken with the robot standing still, and the pose they were taken at."""
+        p0, _ = self.cmd.current()
+        col, dep = self.ext.pair()
+        p1, _ = self.cmd.current()
+        if col is None:
+            raise RuntimeError("No image from the Orbbec camera. Start the helper in a terminal: "
+                               "sudo -E .venv/bin/python tools/orbbec_server.py (and close OrbbecViewer)")
+        if max(abs(p0[i] - p1[i]) for i in range(3)) > 0.5 or abs(p0[5] - p1[5]) > 0.3:
+            return None, None, None              # the arm moved while the frame was taken
+        return col, dep, p1
+
+    def _grab_orb(self, save):
+        import cv2
+        from orbcam import DepthCal
+        from PIL import Image
+        if self.he is None:
+            raise RuntimeError("The Orbbec camera is not calibrated yet: put one part under the gripper, "
+                               "gripper vertical 15-25 cm above it, and press Camera calibration.")
+        col, dep, pose = self._still_pair()
+        if col is None:
+            return
+        if save:
+            folder = ROOT / "data" / "orbsnaps"
+            folder.mkdir(parents=True, exist_ok=True)
+            stem = time.strftime("%Y%m%d_%H%M%S")
+            cv2.imwrite(str(folder / f"{stem}.png"), col)
+            np.save(folder / f"{stem}_depth.npy", dep)
+            (folder / f"{stem}_pose.json").write_text(json.dumps([float(v) for v in pose]))
+            self.log(f"photo saved: orbsnaps/{stem}.png ({len(list(folder.glob('2*.png')))} in total)")
+        cal = DepthCal(self.he, dep, pose)
+        self.frame_pose = list(pose)
+        img = Image.fromarray(cv2.cvtColor(col, cv2.COLOR_BGR2GRAY))
+        self.analyse(img, {"time": time.strftime("%H:%M:%S"), "process": "wrist Orbbec"},
+                     cal=cal, k=1.0, ext=True, quiet=not save, colour=col)
+
+    def _orb_dets(self, col, dep, pose, hwin=(6, 60)):
+        """Parts in one Orbbec frame (no change to what the page shows): YOLO classes, depth positions."""
+        import cv2, orient
+        from orbcam import DepthCal, find_parts
+        cal = DepthCal(self.he, dep, pose)
+        gray = cv2.cvtColor(col, cv2.COLOR_BGR2GRAY)
+        out = []
+        model = self.det.model
+        if model is not None and "hex" in model.names.values():
+            from detect import parts
+            for d in parts(model, col, imgsz=1280, keep=0.2):
+                cc = cal.centre(d["box"], hwin)
+                if not cc:
+                    continue
+                x, y = cal.to_robot(cc[0], cc[1], cc[2])
+                d.update({"u": cc[0], "v": cc[1], "x": x, "y": y, "h": cc[3]})
+                e = orient.edge_angle(gray, d["box"], d["cls"])
+                if e is not None:
+                    d["angle"], d["period"] = float(cal.dir_world(e[0]) % e[1]), e[1]
+                out.append(d)
+        if not out:
+            for d in find_parts(col, dep, self.he, pose, {})[0]:
+                if hwin[0] < d["h"] < hwin[1]:
+                    out.append(d)
+        return out
+
+    def refine(self, key, x, y):
+        """Robot stopped above a part (or above where the held part goes): measure that part again with
+        the wrist camera. -> {x, y, angle, period} or None (not seen: keep the planned position)."""
+        if self.cmd.dry_run or self.he is None or self.ext is None:
+            return None
+        import cv2
+        time.sleep(0.25)                              # let the arm settle
+        col, dep, pose = self._still_pair()
+        if col is None or abs(abs(pose[3]) - 180) > 1.5 or abs(pose[4]) > 1.5:
+            return None
+        oc = self.cmd.cfg.get("orbcam") or {}
+        hs = oc.get("heights") or {}
+        name = {"base_ring": "base"}.get(key, key)
+        hh = hs.get(key, hs.get(name, 25))
+        dets = self._orb_dets(col, dep, pose, (max(6, hh - 7), hh + 7))   # the jaws are higher: left out
+        want = {"base": ("base", "base_ring"), "base_ring": ("base_ring", "base")}.get(key, (key,))
+        best = None
+        for d in dets:
+            dist = float(np.hypot(d["x"] - x, d["y"] - y))
+            if dist > (oc.get("refine") or {}).get("search_mm", 30):
+                continue
+            score = dist - (10 if d.get("cls") in want else 0)
+            if best is None or score < best[0]:
+                best = (score, d)
+        try:
+            LOOKS.mkdir(parents=True, exist_ok=True)
+            stem = time.strftime(f"%Y%m%d_%H%M%S_{key}")
+            cv2.imwrite(str(LOOKS / f"{stem}.jpg"), col, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            np.save(LOOKS / f"{stem}_depth.npy", dep)
+        except Exception:
+            pass
+        if best is None:
+            self.log(f"camera: {key} not seen near X={x:.1f} Y={y:.1f}")
+            return None
+        d = best[1]
+        out = {"x": d["x"], "y": d["y"]}
+        if d.get("angle") is not None:
+            out["angle"], out["period"] = d["angle"], d["period"]
+        return out
+
+    def calibrate_handeye(self):
+        """Automatic camera calibration: one part on the table under the gripper, gripper vertical
+        15-25 cm above it. The robot shifts and turns around it (about +-30 mm, +-45 deg) and the camera
+        measures the part each time: that fixes where the camera is on the wrist."""
+        from orbcam import HandEye, blob_centre
+        c = self.cmd
+        if c.dry_run:
+            raise RuntimeError("Switch off Dry run first: the calibration moves the robot.")
+        if self.ext is None or not self.ext.intr:
+            raise RuntimeError("No Orbbec camera: start the helper (sudo -E .venv/bin/python tools/orbbec_server.py).")
+        t = c.cfg["task"]
+        p0, _ = c.current()
+        if abs(abs(p0[3]) - 180) > 2 or abs(p0[4]) > 2:
+            raise RuntimeError("Put the gripper vertical (W 180, P 0) above the part first.")
+        if p0[2] - t["table_z"] < 120:
+            raise RuntimeError("Too low: start with the gripper at least 12 cm above the table.")
+        intr, he0 = self.ext.intr, HandEye(self.ext.intr)
+        moves = [(0, 0, 0), (30, 0, 0), (-30, 0, 0), (0, 30, 0), (0, -30, 0), (0, 0, 30), (0, 0, -30),
+                 (20, 20, 45), (-20, -20, -45), (25, -20, 15), (-25, 20, -15), (0, 0, 0)]
+        obs = []
+        for i, (dx, dy, dr) in enumerate(moves):
+            q = list(p0)
+            q[0] += dx; q[1] += dy; q[5] = tasklib._norm(q[5] + dr)
+            c.check_pose(q)
+            c.send(fanuc_cmd.LINEAR, q)
+            time.sleep(0.6)
+            col, dep, pose = self._still_pair()
+            b = blob_centre(dep, intr) if dep is not None else None
+            if b is None:
+                self.log(f"calibration {i + 1}/{len(moves)}: part not seen, skipped")
+                continue
+            u, v, zt, ztab, hgt = b
+            obs.append((list(pose), he0.cam(u, v, zt)[:2].tolist(), ztab))
+            self.log(f"calibration {i + 1}/{len(moves)}: part at pixel ({u:.0f}, {v:.0f}), {hgt:.0f} mm tall, "
+                     f"camera {ztab:.0f} mm above the table")
+        c.send(fanuc_cmd.LINEAR, list(p0))
+        if len(obs) < 6:
+            raise RuntimeError(f"Only {len(obs)} good views: keep the part under the camera and retry.")
+        he, res = HandEye.fit(obs, intr, t["table_z"])
+        oc = c.cfg.get("orbcam") or {}
+        path = ROOT / oc.get("handeye", "data/orbbec/handeye.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        he.save(path, {"obs": obs, "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+        self.he = he
+        self.log(f"camera calibrated on {len(obs)} views: error mean {he.res['mean_mm']:.2f} mm, max {he.res['max_mm']:.2f} mm "
+                 f"(scale {he.res['scale']:.3f}, should be about 1). Part measured at X={he.res['part'][0]:.1f} "
+                 f"Y={he.res['part'][1]:.1f}; camera {he.zc:.0f} mm above the pad tips.")
+        if he.res["max_mm"] > 2.5 or abs(he.res["scale"] - 1) > 0.05:
+            self.log("WARNING: the calibration looks poor (big error or scale far from 1). Check the part did not move, and retry.")
 
     def grab(self, after_ustick=None):
         if after_ustick is not None:
@@ -414,6 +600,8 @@ class App:
 
     def _unparallax(self, x, y, cls, ext):
         """A part seen from above at an angle looks shifted away from the camera: pull it back."""
+        if ext and self.orb:
+            return x, y               # the depth gives the true position: no parallax correction
         if ext:
             hh = (self.cmd.cfg["extcam"].get("h") or {}).get(cls, 0)
             if hh:
@@ -452,6 +640,12 @@ class App:
                     # centre (orient) was tuned on the old camera and is off by 2-6 mm here (once 27 mm);
                     # it is used only for the rotation.
                     u, v = bx + bw / 2, by + bh / 2
+                    if hasattr(cal, "centre"):
+                        # Orbbec: centre of the part's top surface, measured in the depth image
+                        cc = cal.centre(d["box"], (6, 60))
+                        if cc:
+                            u, v = cc[0], cc[1]
+                            d["z_cam"], d["h"] = cc[2], round(cc[3], 1)
                     if False and cls in ("ring", "base", "base_ring"):   # off: the circle caught table holes (ring 5-11 mm off); the box was right once the jaw offset is compensated
                         # round parts with two flats: the YOLO box is loose (up to 40 px larger than the part,
                         # 11 mm off on 2026-12-17); the circle around the dark outline is the part itself
@@ -462,7 +656,7 @@ class App:
                                 u, v = float(cu), float(cvv)
                 else:
                     u, v = (o[0], o[1]) if o else (bx + bw / 2, by + bh / 2)
-                x, y = cal.to_robot(u * k, v * k)
+                x, y = cal.to_robot(u, v, d.get("z_cam")) if hasattr(cal, "centre") else cal.to_robot(u * k, v * k)
                 x, y = self._unparallax(x, y, cls, ext)
                 d.update({"u": u, "v": v, "score": d["conf"], "x": x, "y": y, "in_box": self._inside(x, y)})
                 d.pop("angle", None); d.pop("period", None)
@@ -471,7 +665,10 @@ class App:
                     e = orient.edge_angle(gray, d["box"], cls)
                     if e is not None:
                         o = (u, v, e[0], e[1], e[2])
-                if o:
+                if o and hasattr(cal, "dir_world"):
+                    d["angle"] = float(cal.dir_world(o[2]) % o[3])
+                    d["period"] = o[3]
+                elif o:
                     # image angle -> robot angle through the calibration (local direction)
                     a = np.radians(o[2])
                     x2, y2 = cal.to_robot((u + 20 * np.cos(a)) * k, (v + 20 * np.sin(a)) * k)
@@ -483,6 +680,12 @@ class App:
                            imgsz=1280 if colour is not None else None):
                 locate(d, d["cls"])
                 dets.append(d)
+            if not dets and hasattr(cal, "centre"):
+                # Orbbec and YOLO sees nothing (not trained on this camera yet): parts from the depth alone
+                from orbcam import find_parts
+                for d in find_parts(colour, cal.dep, self.he, cal.pose, {})[0]:
+                    d.update({"score": d["conf"], "in_box": self._inside(d["x"], d["y"])})
+                    dets.append(d)
             dets.sort(key=lambda d: -d["conf"])
             sc = scn.interpret(dets)
             scene = {"scene": sc["scene"], "fit": sc.get("fit", 0), "message": sc["message"],
@@ -625,6 +828,12 @@ class App:
     # -- robot -> image, previews, corrections, run history --------------------
     def to_image(self, x, y, cls=None):
         """Image pixel (u, v) of robot point (x, y) at the height of part `cls` (inverse of locate)."""
+        if self.orb:
+            if self.he is None or not self.frame_pose:
+                return None
+            t = self.cmd.cfg["task"]
+            hh = ((self.cmd.cfg.get("orbcam") or {}).get("heights") or {}).get(cls, 0) if cls else 0
+            return self.he.to_image(x, y, t["table_z"] + hh, self.frame_pose)
         if not getattr(self, "an", None):
             return None
         cal, k, ext = self.an
@@ -726,11 +935,12 @@ class App:
             self.log("dry run: unmeasured task values replaced by placeholders, just to preview the steps")
         runner = tasklib.Runner(self.cmd, self._snap_for_task, self.log, cfg)
         runner.look_fn = self.look_at if self.look_cal is not None else None
+        runner.refine_fn = self.refine if (self.orb and self.he is not None) else None
         self.runner = runner
         if self.ext is not None and self._at_view():
             self.grab_ext()          # keep the photo the task starts from (data/wristcam), to check positions afterwards
         runner.load_scene(self.last)
-        cm = self.corr_mean()
+        cm = {} if self.orb else self.corr_mean()     # saved corrections belong to the old camera
         if cm:
             runner.off = {k: list(v) for k, v in cm.items()}
             self.log("using saved corrections: " + ", ".join(f"{k} X{v[0]:+.1f} Y{v[1]:+.1f} R{v[2]:+.1f}" for k, v in cm.items()))
@@ -830,6 +1040,8 @@ class App:
             return self.run("go home", c.goto_home)
         if path == "/api/snap":
             return self.run("snap", self.snap)
+        if path == "/api/handeye":
+            return self.run("camera calibration", self.calibrate_handeye)
         if path == "/api/open":
             return self.run("open", lambda: c.send(fanuc_cmd.OPEN))
         if path == "/api/close":
@@ -918,6 +1130,11 @@ def serve(app, port):
                 j = app.ext.jpeg() if app.ext is not None else None
                 if not j:
                     return self._send(503, {"error": "no frame"})
+                return self._send(200, j, "image/jpeg")
+            if self.path.startswith("/api/depth.jpg"):
+                j = app.ext.depth_jpeg() if app.ext is not None and hasattr(app.ext, "depth_jpeg") else None
+                if not j:
+                    return self._send(503, {"error": "no depth"})
                 return self._send(200, j, "image/jpeg")
             if self.path == "/api/live.mjpg":
                 if app.ext is None:

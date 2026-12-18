@@ -242,6 +242,28 @@ class Commander:
         ex = self.cfg.get("extcam") or {}
         if not ex:
             return self.goto_snap()
+        oc = self.cfg.get("orbcam") or {}
+        if ex.get("mode") == "orbbec" and oc.get("home"):
+            # Orbbec on the wrist: gripper vertical, high above the middle of the table (camera sees it all).
+            # Vertical poses are joined with straight moves (no wrist flip); from anywhere else go through
+            # the work pose (joint move) first.
+            h = oc["home"]
+            r = self.cfg["task"].get("r_home", 0)
+            target = self._vertical(h["x"], h["y"], self.cfg["task"]["table_z"] + h["h"], r)
+            if self.dry_run:
+                self.log(f"[dry run] home: X={target[0]:.1f} Y={target[1]:.1f} Z={target[2]:.1f}")
+                return
+            pose, _ = self.current()
+            vertical = abs(abs(pose[3]) - 180) < 3 and abs(pose[4]) < 3
+            if not vertical:
+                if pose[2] < 40:
+                    self.send(LINEAR, [pose[0], pose[1], 100.0] + pose[3:])
+                self.goto_work()
+                pose, _ = self.current()
+            if pose[2] < target[2] - 5:
+                self.send(LINEAR, [pose[0], pose[1], target[2]] + pose[3:])      # up first, then across
+            self.send(LINEAR, target)
+            return
         if not self.dry_run:
             pose, _ = self.current()
             if pose[2] < 40:
@@ -263,7 +285,7 @@ class Commander:
                 a = math.radians(a)
                 return ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
             a1, b1 = rot(r)
-            a0, b0 = rot(po["r_cal"])
+            a0, b0 = rot(po["r_cal"]) if po.get("r_cal") is not None else (0.0, 0.0)
             x, y = x - (a1 - a0), y - (b1 - b0)
         return [x, y, z, w, p, r]
 

@@ -379,6 +379,10 @@
 
   <div class="card">
     <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
+    <div class="row" style="margin-top:var(--sp-3)">
+      <button class="btn" id="b_depth"><span class="label" data-i="depthV"></span></button>
+      <button class="btn" id="b_handeye"><span class="txt"><span class="label" data-i="handeye"></span><span class="caption" data-i="handeyeSub"></span></span></button>
+    </div>
   </div>
 
   <div class="card">
@@ -448,6 +452,8 @@ const COPY = {
     liveOff:"Fixed camera: no image (plugged in? viewer window closed?)",
     s3:"Pick", moveH:"Move", pFirst:"Take a photo first", pAt:(x, y) => `At X ${x}, Y ${y} mm`, pOut:"The target is outside the work area",
     pHold:"Keep holding", back:"Go back to the photo position afterwards", gripper:"Gripper", open:"Open", close:"Close",
+    depthV:"Depth view", colourV:"Colour view", handeye:"Camera calibration", handeyeSub:"One part under the gripper, 15–25 cm above it",
+    handeyeAsk:"Camera calibration: the robot will shift about 3 cm and turn about 45° around the part under the gripper. Keep clear of the robot. Start?",
     recT:"It stopped. To start again:",
     rec1:"On the tablet press RESET.", rec2:"Abort PC_SERVER. Don't resume it, or it repeats the same move.",
     rec3:"Move the robot up by hand, away from the part.", rec4:"Start PC_SERVER from the beginning, then press Reset at the bottom of this column.",
@@ -491,6 +497,8 @@ const COPY = {
     liveOff:"Camera fissa: nessuna immagine (collegata? finestra del viewer chiusa?)",
     s3:"Prendi", moveH:"Movimento", pFirst:"Prima scatta una foto", pAt:(x, y) => `In X ${x}, Y ${y} mm`, pOut:"L'obiettivo è fuori dall'area di lavoro",
     pHold:"Continua a tenere premuto", back:"Poi torna in posizione foto", gripper:"Pinza", open:"Apri", close:"Chiudi",
+    depthV:"Vista profondità", colourV:"Vista colore", handeye:"Calibrazione camera", handeyeSub:"Un pezzo sotto la pinza, 15–25 cm sopra",
+    handeyeAsk:"Calibrazione camera: il robot si sposta di circa 3 cm e ruota di circa 45° attorno al pezzo sotto la pinza. Stai lontano dal robot. Iniziare?",
     recT:"Si è fermato. Per ripartire:",
     rec1:"Sul tablet premi RESET.", rec2:"Interrompi PC_SERVER. Non riprenderlo, o ripete lo stesso movimento.",
     rec3:"Solleva il robot a mano, lontano dal pezzo.", rec4:"Riavvia PC_SERVER dall'inizio, poi premi Reset in fondo a questa colonna.",
@@ -626,7 +634,7 @@ function render() {
   $("atsnapT").textContent = s.ext ? (s.at_home ? t("atHome") : t("notHome")) : (s.at_snap ? t("atSnap") : t("notSnap"));
   setMode(s.dry_run);
   busy = s.busy;
-  ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
+  ["b_goto", "b_snap", "b_open", "b_close", "b_last", "b_handeye"].forEach(id => $(id).disabled = !!busy);
   $("b_pick").disabled = !!busy || !pickable(chosen);
   renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
@@ -770,6 +778,7 @@ function drawRobot(js) {
 
 /* the fixed camera: pull a fresh frame about 8 times a second and redraw the parts on it */
 let liveOn = false;
+let depthView = false;   // Orbbec: show the depth image instead of the colour one (same pixels)
 function startLive() {
   if (liveOn) return;
   liveOn = true;
@@ -782,7 +791,7 @@ function startLive() {
       setTimeout(pull, 120);
     };
     im.onerror = () => setTimeout(pull, 1000);
-    im.src = "/api/frame.jpg?" + Date.now();
+    im.src = (depthView ? "/api/depth.jpg?" : "/api/frame.jpg?") + Date.now();
   };
   pull();
 }
@@ -964,6 +973,11 @@ $("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
 $("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
+$("b_depth").onclick = () => {
+  depthView = !depthView;
+  $("b_depth").querySelector(".label").textContent = t(depthView ? "colourV" : "depthV");
+};
+$("b_handeye").onclick = () => { if (confirm(t("handeyeAsk"))) post("/api/handeye").then(refreshStatus); };
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 
 $("b_pick").onclick = () => {
