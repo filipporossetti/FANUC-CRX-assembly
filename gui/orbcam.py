@@ -85,8 +85,8 @@ class OrbCam:
         v = d[d > 0]
         if not v.size:
             return None
-        near = near or float(np.percentile(v, 1))
-        far = far or float(np.percentile(v, 99))
+        far = far or float(np.percentile(v, 85))       # about the table
+        near = near or far - 100                        # colours cover the 10 cm above it: parts stand out
         g = np.clip((far - d) / max(far - near, 1) * 255, 0, 255).astype(np.uint8)   # near = warm
         vis = cv2.applyColorMap(g, cv2.COLORMAP_TURBO)
         vis[d == 0] = 0
