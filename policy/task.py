@@ -309,6 +309,10 @@ class Runner:
             # down, grip, then straight to just above where the part goes (no stop in between)
             name = sid.split("_")[1]
             d, r, z = self._pick_target(name)
+            # same grip as where it stopped: never spin by a whole period (60 deg on the hexagon) on the way down
+            per = d.get("period") or 360
+            r_now = c.current()[0][5] if not c.dry_run else r
+            r = min((_norm(r + k * per) for k in range(-6, 7)), key=lambda v: abs(_norm(v - r_now)))
             self.log(f"{sid}: down to Z={z:.1f}, close")
             c.send(LINEAR, c._vertical(d["x"], d["y"], z, r))
             c.send(CLOSE)

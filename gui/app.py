@@ -1039,10 +1039,11 @@ class App:
             self.log(f"(preview failed: {e})")
 
     CORR = ROOT / "data" / "corrections.json"
+    CORR_ORB = ROOT / "data" / "corrections_orb.json"
 
     def corr_load(self):
         try:
-            return json.loads(self.CORR.read_text())
+            return json.loads((self.CORR_ORB if self.orb else self.CORR).read_text())
         except Exception:
             return {}
 
@@ -1057,7 +1058,7 @@ class App:
         for k, v in rn.off.items():
             d.setdefault(k, []).append([float(x) for x in (list(v) + [0, 0, 0, 0])[:4]])
             d[k] = d[k][-10:]                       # the last 10 runs
-        self.CORR.write_text(json.dumps(d, indent=1))
+        (self.CORR_ORB if self.orb else self.CORR).write_text(json.dumps(d, indent=1))
         self.log("saved corrections: " + ", ".join(f"{k} X{v[0]:+.1f} Y{v[1]:+.1f} R{v[2]:+.1f}" for k, v in rn.off.items()))
         return {"ok": True, "corr": self.corr_mean()}
 
@@ -1089,7 +1090,7 @@ class App:
         if self.ext is not None and self._at_view():
             self.grab_ext()          # keep the photo the task starts from (data/wristcam), to check positions afterwards
         runner.load_scene(self.last)
-        cm = {} if self.orb else self.corr_mean()     # saved corrections belong to the old camera
+        cm = self.corr_mean()                         # orbbec: its own file (corrections_orb.json)
         if cm:
             runner.off = {k: list(v) for k, v in cm.items()}
             self.log("using saved corrections: " + ", ".join(f"{k} X{v[0]:+.1f} Y{v[1]:+.1f} R{v[2]:+.1f}" for k, v in cm.items()))
@@ -1233,8 +1234,8 @@ class App:
         if path == "/api/corr/save":
             return self.corr_save_run()
         if path == "/api/corr/reset":
-            self.CORR.write_text("{}")
-            self.log("saved corrections cleared")
+            (app.CORR_ORB if app.orb else app.CORR).write_text("{}")
+            app.log("saved corrections cleared")
             return {"ok": True}
         if path == "/api/pick" and "i" in body:
             return self.run("pick", lambda: self.pick_part(int(body["i"]), bool(body.get("back"))))

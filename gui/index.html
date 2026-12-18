@@ -339,7 +339,7 @@
           <button class="btn" data-n="0,0,0,-1">Z − (down)</button>
         </div>
         <div class="hint" id="nudgeOff"></div>
-        <div id="keys">Keys: arrows X/Y · PgUp/PgDn Z · Q/E rotate · 1 2 5 step · Enter next step · Space/Esc STOP</div>
+        <div id="keys">Hold a button or key to keep moving. Keys: arrows X/Y · PgUp/PgDn Z · Q/E rotate · 1 2 5 step · Enter next step · Space/Esc STOP</div>
       </div>
       <div id="screwp"><div class="hint" id="screwT"></div><div class="bar"><i id="screwB" style="width:0"></i></div></div>
       <div id="corr">
@@ -1027,18 +1027,32 @@ let nstep = 1;
 function showStep() { document.querySelectorAll("#nstep [data-s]").forEach(b => b.classList.toggle("primary", +b.dataset.s === nstep)); }
 document.querySelectorAll("#nstep [data-s]").forEach(b => b.onclick = () => { nstep = +b.dataset.s; showStep(); });
 showStep();
-document.querySelectorAll("#nudge [data-n]").forEach(b => b.onclick = () => {
+async function nudgeOnce(b) {
   let [dx, dy, dr, dz = 0] = b.dataset.n.split(",").map(Number);
   dx *= nstep; dy *= nstep; dr *= nstep; dz *= nstep;
-  b.disabled = true;
-  post("/api/task/nudge", {dx, dy, dr, dz}).then(r => {
-    b.disabled = false;
-    if (r && r.ok) {
-      const o = Object.entries(r.off).map(([k, v]) => `${k}: X ${v[0].toFixed(0)} · Y ${v[1].toFixed(0)} · Z ${(v[3] || 0).toFixed(0)} · R ${v[2].toFixed(0)}°`).join("  ");
-      $("nudgeOff").textContent = "Correction " + o;
-    } else if (r) { $("nudgeOff").textContent = r.error || "Nudge refused"; }
-  });
+  const r = await post("/api/task/nudge", {dx, dy, dr, dz});
+  if (r && r.ok) {
+    const o = Object.entries(r.off).map(([k, v]) => `${k}: X ${v[0].toFixed(0)} · Y ${v[1].toFixed(0)} · Z ${(v[3] || 0).toFixed(0)} · R ${v[2].toFixed(0)}°`).join("  ");
+    $("nudgeOff").textContent = "Correction " + o;
+    return true;
+  }
+  if (r) $("nudgeOff").textContent = r.error || "Nudge refused";
+  return false;
+}
+/* hold a button (or an arrow key) to keep moving; each step waits for the robot */
+let holdBtn = null;
+async function holdNudge(b) {
+  if (holdBtn) return;
+  holdBtn = b; b.classList.add("primary");
+  while (holdBtn === b) { if (!(await nudgeOnce(b))) break; }
+  b.classList.remove("primary"); if (holdBtn === b) holdBtn = null;
+}
+function releaseNudge() { holdBtn = null; }
+document.querySelectorAll("#nudge [data-n]").forEach(b => {
+  b.addEventListener("pointerdown", ev => { ev.preventDefault(); holdNudge(b); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach(e => b.addEventListener(e, releaseNudge));
 });
+document.addEventListener("keyup", ev => { if (holdBtn) releaseNudge(); });
 
 /* Reset: after a collision or an error */
 let recovering = false;
@@ -1067,7 +1081,7 @@ document.addEventListener("keydown", ev => {
   const k = map[ev.key];
   if (k && $("nudge").classList.contains("on")) {
     ev.preventDefault();
-    const b = document.querySelector(`#nudge [data-n="${k}"]`); if (b && !b.disabled) b.click();
+    const b = document.querySelector(`#nudge [data-n="${k}"]`); if (b && !ev.repeat) holdNudge(b);
   }
 });
 $("b_csave").onclick = () => post("/api/corr/save").then(r => { if (r && !r.ok) alert(r.error); refreshStatus(); });
