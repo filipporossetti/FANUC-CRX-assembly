@@ -383,10 +383,6 @@
 
   <div class="card">
     <button class="btn" id="b_snap"><span class="txt"><span class="label" data-i="s2"></span><span class="caption" data-i="s2sub"></span></span></button>
-    <div class="row" style="margin-top:var(--sp-3)">
-      <button class="btn" id="b_depth"><span class="label" data-i="depthV"></span></button>
-      <button class="btn" id="b_handeye"><span class="txt"><span class="label" data-i="handeye"></span><span class="caption" data-i="handeyeSub"></span></span></button>
-    </div>
   </div>
 
   <div class="card">
@@ -638,7 +634,7 @@ function render() {
   $("atsnapT").textContent = s.ext ? (s.at_home ? t("atHome") : t("notHome")) : (s.at_snap ? t("atSnap") : t("notSnap"));
   setMode(s.dry_run);
   busy = s.busy;
-  ["b_goto", "b_snap", "b_open", "b_close", "b_last", "b_handeye"].forEach(id => $(id).disabled = !!busy);
+  ["b_goto", "b_snap", "b_open", "b_close", "b_last"].forEach(id => $(id).disabled = !!busy);
   $("b_pick").disabled = !!busy || !pickable(chosen);
   renderTask(s);
   $("loading").classList.toggle("on", busy === "snap" || busy === "image");
@@ -808,7 +804,7 @@ function startLive() {
     im.src = (depthView ? "/api/frame.jpg?" : "/api/depth.jpg?") + Date.now();
   };
   pullInset();
-  ins.onclick = () => $("b_depth").click();
+  ins.onclick = swapView;
 }
 
 /* ---------------- drawing on the sheet ---------------- */
@@ -988,11 +984,7 @@ $("b_goto").onclick = () => post("/api/goto_snap").then(refreshStatus);
 $("b_snap").onclick = () => post("/api/snap").then(refreshStatus);
 $("b_last").onclick = () => post("/api/image").then(refreshStatus);
 $("b_open").onclick = () => post("/api/open").then(refreshStatus);
-$("b_depth").onclick = () => {
-  depthView = !depthView;
-  $("b_depth").querySelector(".label").textContent = t(depthView ? "colourV" : "depthV");
-};
-$("b_handeye").onclick = () => { if (confirm(t("handeyeAsk"))) post("/api/handeye").then(refreshStatus); };
+function swapView() { depthView = !depthView; }
 $("b_close").onclick = () => post("/api/close").then(refreshStatus);
 
 $("b_pick").onclick = () => {
