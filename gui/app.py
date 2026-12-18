@@ -527,22 +527,21 @@ class App:
         H, W = g.shape
         search = (oc.get("refine") or {}).get("search_mm", 50)
         best = None
+        h_top = self._part_h(name) * 2                # close up the outline is the part's top rim
         for c in cs:
             if cv2.contourArea(c) < 3000:
                 continue                              # table holes, dirt
-            bx, by, bw, bh = cv2.boundingRect(c)
-            if bx <= 1 or by <= 1 or bx + bw >= W - 1 or by + bh >= H - 1:
-                continue                              # cut by the image border (or the gripper)
-            mm = cv2.moments(c)
-            u, v = mm["m10"] / mm["m00"], mm["m01"] / mm["m00"]
-            px, py = cal.to_robot(u, v, h=h)
-            wx = np.subtract(cal.to_robot(bx, v, h=h), cal.to_robot(bx + bw, v, h=h))
-            size = float(np.hypot(*wx))
-            if not 25 <= size <= 90:
+            fitc = self._circle_fit(c, W, H, cal, h_top)
+            if fitc is None:
+                continue
+            px, py, rad = fitc
+            if not 12 <= rad <= 50:
                 continue                              # not a part: a jaw pad, a shadow, the table edge
             dist = float(np.hypot(px - x, py - y))
             if dist < search and (best is None or dist < best[0]):
-                best = (dist, u, v, px, py, (bx, by, bw, bh))
+                mm = cv2.moments(c)
+                u, v = mm["m10"] / mm["m00"], mm["m01"] / mm["m00"]
+                best = (dist, u, v, px, py, cv2.boundingRect(c))
         try:
             LOOKS.mkdir(parents=True, exist_ok=True)
             stem = time.strftime(f"%Y%m%d_%H%M%S_{key}")
@@ -562,6 +561,34 @@ class App:
         self.log(f"camera close-up: {key} at X={px:.1f} Y={py:.1f}"
                  + (f" (angle {ang:.0f}, not used)" if ang is not None and "angle" not in out else ""))
         return out
+
+    @staticmethod
+    def _circle_fit(c, W, H, cal, h):
+        """Round parts cut by the image border or by a jaw pad: fit a circle, on the table, to the outline
+        points that are not on the image border. -> (x, y, radius) or None."""
+        import cv2
+        hull = cv2.convexHull(c)[:, 0, :].astype(float)
+        pts = []
+        for k in range(len(hull)):
+            a, b = hull[k], hull[(k + 1) % len(hull)]
+            n = max(2, int(np.hypot(*(b - a)) // 3))
+            pts += [a + (b - a) * s for s in np.linspace(0, 1, n, endpoint=False)]
+        P = np.array(pts)
+        P = P[(P[:, 0] > 8) & (P[:, 0] < W - 8) & (P[:, 1] > 8) & (P[:, 1] < H - 8)]
+        if len(P) < 30:
+            return None
+        Wp = np.array([cal.to_robot(u, v, h=h) for u, v in P])
+        A, b = np.c_[2 * Wp, np.ones(len(Wp))], (Wp ** 2).sum(1)
+        for _ in range(3):
+            s, *_ = np.linalg.lstsq(A, b, rcond=None)
+            cx, cy = s[:2]
+            r = float(np.sqrt(max(s[2] + cx * cx + cy * cy, 0)))
+            d = np.abs(np.hypot(*(Wp - [cx, cy]).T) - r)
+            k = d < max(2.5 * np.median(d), 1.0)
+            if k.sum() < 20:
+                return None
+            A, b, Wp = A[k], b[k], Wp[k]
+        return float(cx), float(cy), r
 
     def _part_h(self, cls, measured=None):
         """Height used to place a part's outline centre: half the part's height (the outline seen by the
