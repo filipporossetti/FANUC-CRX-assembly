@@ -1,13 +1,175 @@
-# made-cobot
+<p align="center">
+  <img src="docs/img/banner.jpg" alt="made-cobot: a FANUC CRX cobot that finds three loose parts, picks them up and screws them together, guided by a 3D camera on its wrist">
+</p>
 
-A FANUC **CRX-10iA** cobot (R-30iB Mini Plus controller, Schunk EGP-C gripper) with an **Orbbec Gemini 305 3D
-camera on its wrist**, driven from a web page (the GUI) on your own computer. The computer is connected to the
-robot by an Ethernet cable and to the camera by USB.
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%E2%80%933.13-3776AB?logo=python&logoColor=white">
+  <img alt="YOLO11" src="https://img.shields.io/badge/vision-YOLO11-111111">
+  <img alt="OpenCV" src="https://img.shields.io/badge/OpenCV-5-5C3EE8?logo=opencv&logoColor=white">
+  <img alt="Robot" src="https://img.shields.io/badge/robot-FANUC%20CRX--10iA-F2C200">
+  <img alt="Camera" src="https://img.shields.io/badge/3D%20camera-Orbbec%20Gemini%20305-0A7CFF">
+  <img alt="Platforms" src="https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux%20%7C%20Windows-555555">
+</p>
 
-![The camera on the wrist looks straight down on the table](docs/img/camera_colour.jpg)
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#how-it-sees">How it sees</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#the-control-room">The GUI</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#the-handover-guide">Full guide</a>
+</p>
 
-**This README is the whole guide.** It assumes you start with **nothing but this repository, the robot and the
-camera**: a fresh computer (macOS, Linux or Windows) on which you install everything yourself. It has two parts:
+---
+
+## What it does
+
+Put a **base**, a **ring** and a **hexagon** anywhere on the table. The robot photographs the table with the 3D camera
+on its wrist, recognises the three parts, works out where they are in millimetres, and assembles them: it sets the
+ring on the base, then picks up the hexagon and **screws it onto the ring's thread**. A final photo checks the
+result.
+
+![One real run: three loose parts in, one assembly out](docs/img/before_after.jpg)
+
+There are no fixtures, no taught positions for the parts and no markers. Everything the robot knows about the
+parts comes from the camera, and everything it does is planned, shown and logged in a web page that any operator
+can use.
+
+## How it sees
+
+![Photo, detection, depth, robot coordinates](docs/img/pipeline.jpg)
+
+1. **Photo.** From its home pose the wrist camera sees the whole table: colour and depth at the same moment.
+2. **Find the parts.** A YOLO11 model trained on photos of this table finds the base, the ring and the hexagon. A
+   scene check makes sure the picture makes sense (three parts apart, or the ring already on the base, or done)
+   and ignores anything else on the table.
+3. **Depth.** The table plane is fitted from the depth, so the system knows how high each part stands and how
+   the camera is tilted.
+4. **Where, in mm.** Each part's centre is projected through the **calibrated camera** onto the table plane,
+   raised by the part's height, and turned into robot coordinates. The angle of its flat sides sets the rotation
+   of the jaws.
+
+## Highlights
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Sub-millimetre camera calibration.** The camera's position on the wrist was fitted from **53 views** of the
+table: **172 holes** seen **8,223 times**, together with the lens distortion. Mean fit error **0.15 mm** (0.18 px).
+The animation shows where the calibration predicts each hole, in every view.
+
+</td>
+<td width="50%">
+
+![Calibration: predicted table holes in every view](docs/img/calibration.gif)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**A detector trained on this table.** The YOLO11 model was trained on photos of this table, labelled in the
+project's own labelling page. It finds the three parts in any layout and rotation, and leaves alone what is not
+one of them (a gear, a cable, a tape roll).
+
+</td>
+<td width="50%">
+
+![The detector on nine different layouts](docs/img/detections.jpg)
+
+</td>
+</tr>
+</table>
+
+**A second look before every grasp.** When the gripper stops above a part, the camera looks again from 10 cm
+higher, fits the part's outline and corrects the jaw rotation before going down:
+
+![Close-ups during a run](docs/img/closeups.jpg)
+
+**Screwing with a parallel gripper.** The gripper cannot spin, so the robot lets go of the hexagon on the thread,
+grips it again and turns it 60° at a time while it goes down by the thread pitch.
+
+**Safe by design.**
+- The GUI always starts in **Dry run**: everything is planned and shown, nothing moves.
+- Every target is checked against a **safety box**: the jaw tips can never come within 7 mm of the table.
+- **Stop**, Esc or Space brake the robot on its path.
+- The GUI only accepts connections from the computer it runs on, so nobody on the network can move the robot.
+
+**The operator stays in charge.**
+- In **step-by-step** mode the robot waits before every step.
+- **Nudges** (X, Y, R, Z) fix a position by hand, and every nudge is logged.
+- The average correction of the last runs can be saved and applied to the next ones.
+- Every run is saved with its photo, detections, targets and log, and can be browsed at `/runs`.
+
+**Nothing extra on the robot.** The computer talks to the stock FANUC controller over its built-in web server. On
+the robot side there is a single small TP program, **PC_SERVER**, that waits for a command in a register and
+executes it.
+
+## The control room
+
+![The GUI at the end of a run on 18 December 2026](docs/img/gui_live.jpg)
+
+*The GUI at the end of a run on 18 December 2026 (step 6 of 7 done: the hexagon is screwed on). The camera
+picture is on the left, the task and its steps are in the middle, and Stop, gripper and moves are on the right.
+It is a single web page with no installation: Italian and English, light theme with a high-contrast option.*
+
+## Under the hood
+
+```mermaid
+flowchart LR
+    subgraph PC["Your computer"]
+        CAM["Camera helper<br/>tools/orbbec_server.py"]
+        GUI["GUI server<br/>gui/app.py"]
+        V["Vision<br/>YOLO11 · depth · calibration"]
+        T["Task planner<br/>policy/task.py"]
+        B["Browser<br/>localhost:8800"]
+    end
+    O["Orbbec Gemini 305<br/>on the wrist"] -- USB --> CAM
+    CAM -- "colour + depth" --> GUI
+    GUI <--> V
+    GUI <--> T
+    B <--> GUI
+    GUI -- "HTTP: registers R[31..37]" --> R["FANUC R-30iB Mini Plus<br/>PC_SERVER"]
+    R --> C["CRX-10iA + Schunk EGP-C"]
+```
+
+| Layer | What it uses |
+|---|---|
+| Robot | FANUC CRX-10iA, R-30iB Mini Plus, Schunk EGP-C gripper; one TP program (PC_SERVER) |
+| Camera | Orbbec Gemini 305 3D camera (`pyorbbecsdk2`), colour 1280 × 800 and aligned depth |
+| Vision | Ultralytics YOLO11, OpenCV, NumPy, SciPy (least-squares calibration) |
+| GUI | Python standard-library web server and one plain HTML/JS page: nothing to build |
+| Platforms | macOS, Linux, Windows; other devices connect through an SSH tunnel |
+
+**In numbers.** From the first commit to an assembled part in **9 days** (10 to 18 December 2026): 112 commits,
+about 5,000 lines of Python and an 1,100-line GUI page. Over that time the system went through four camera
+set-ups, from the controller's iRVision camera to the Orbbec 3D camera (see [history](#14-open-points-and-project-history)).
+
+## Quick start
+
+```bash
+git clone --recurse-submodules https://github.com/filipporossetti/made-cobot.git && cd made-cobot
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt ultralytics scipy pyorbbecsdk2
+sudo -E .venv/bin/python tools/orbbec_server.py &            # camera helper (macOS needs sudo; see 4.8)
+.venv/bin/python gui/app.py --model data/models/orb.pt       # open http://localhost:8800
+```
+
+This is only the short version. Driver set-up, the network to the robot, PC_SERVER, Windows and Linux, and the
+first-start checklist are all in [section 4](#4-install-everything-from-scratch).
+
+## Author
+
+Designed and built by [@filipporossetti](https://github.com/filipporossetti): robot interface, vision,
+calibration, task planning and GUI.
+
+---
+
+# The handover guide
+
+Everything below is the full guide for whoever works on this project next. It assumes you start with **nothing but
+this repository, the robot and the camera**: a fresh computer (macOS, Linux or Windows) on which you install
+everything yourself. It has two parts:
 
 - **[Part 1: General setup](#part-1-general-setup)**: the hardware, how the software works, installing everything,
   the GUI, using it from other devices, and the camera calibration. This is the base for any task.
@@ -66,11 +228,14 @@ At the end: [troubleshooting, file map, open points and history](#reference).
 | Computer | yours: macOS (Apple Silicon), Linux or Windows | robot (Ethernet; a USB-Ethernet adapter is fine) and camera (USB) |
 | Table | perforated plate in front of the robot | |
 
-The camera gives two pictures at once, aligned pixel by pixel: a normal **colour** picture (top of this page) and a
-**depth** picture, where each pixel is a distance. Below, the depth coloured by height above the table (dark blue =
-table, warm = raised; the gripper, much closer to the camera, is red):
+The camera gives two pictures at once, aligned pixel by pixel: a normal **colour** picture and a **depth** picture,
+where each pixel is a distance. Below, the colour picture from home, and the depth coloured by height above the
+table (dark blue = table, warm = raised; the gripper, much closer to the camera, is red):
 
-![The depth view: colours show the height above the table](docs/img/camera_depth.jpg)
+<p>
+  <img src="docs/img/camera_colour.jpg" width="49%" alt="The colour picture from home">
+  <img src="docs/img/camera_depth.jpg" width="49%" alt="The depth view: colours show the height above the table">
+</p>
 
 ## 3. How the software works
 
@@ -380,7 +545,8 @@ install needs. They come with the clone:
 |---|---|---|
 | `data/calib_wide/calib_wide.json` | old camera calibration, loaded at GUI start | the GUI does not start |
 | `data/camera/handeye.json` | **camera calibration** (camera position on the wrist) | the GUI cannot compute positions ([section 7](#7-camera-calibration-and-measured-values)) |
-| `data/models/wrist.pt` | YOLO model for the task's parts (`--model`) | parts are found from depth only |
+| `data/models/orb.pt` | YOLO model for the task's parts, trained on Orbbec photos (`--model`) | parts are found from depth only |
+| `data/corrections_orb.json` | saved average corrections for the Orbbec camera | no corrections applied (starts empty) |
 | `data/labels_orb/`, `data/labels_wrist/` | YOLO labels of the training photos | only needed to re-train |
 
 Everything else under `data/` (`runs/`, `orbsnaps/`, `nudges.csv`, ...) is created by the GUI as you work.
@@ -493,20 +659,20 @@ list) shows **PC_SERVER**. Only on a new or reset controller, set it up again:
 
 ```bash
 cd ~/made-cobot
-.venv/bin/python gui/app.py --model data/models/wrist.pt
+.venv/bin/python gui/app.py --model data/models/orb.pt
 # -> "GUI on http://localhost:8800  (DRY RUN)"
 ```
-(Windows: `.venv\Scripts\python gui\app.py --model data\models\wrist.pt`.) Open <http://localhost:8800>:
+(Windows: `.venv\Scripts\python gui\app.py --model data\models\orb.pt`.) Open <http://localhost:8800>:
 
 - [ ] header chip **Connected** (green): the robot answers over Ethernet
 - [ ] live camera picture in the big panel: the helper works
-- [ ] the log (button **Log**) says *Orbbec hand-eye calibration loaded (1.36 mm)*: the calibration is there
+- [ ] the log (button **Log**) says *Orbbec hand-eye calibration loaded (0.15 mm)*: the calibration is there
 - [ ] **PC_SERVER** chip shows RUNNING once you start it on the tablet
 - [ ] switch on **Dry run**; press **Go home**; the log shows `[dry run] home: X=... Y=... Z=...`
 
 | Option | Meaning |
 |---|---|
-| `--model PATH` | YOLO model for the objects (`data/models/wrist.pt`). Without it a simple dark-blob detector is used |
+| `--model PATH` | YOLO model for the objects (`data/models/orb.pt`). Without it a simple dark-blob detector is used |
 | `--port N` | another port (default 8800) |
 | environment `NO_EXTCAM=1` | start without any camera (only to test the page and the robot link) |
 
@@ -526,7 +692,7 @@ cd ~/made-cobot
 1. **Robot**: controller on, tablet in **AUTO**, no alarms. Select **PC_SERVER**, *Go To Beginning* (FCTN →
    ABORT ALL first if another program is paused), **Run**. Override low (10–30 %) at first.
 2. **Camera helper**: running as a service (step 4.8). Check: `curl -s http://127.0.0.1:8805/info` shows `"fps": 30`.
-3. **GUI**: `.venv/bin/python gui/app.py --model data/models/wrist.pt` and open <http://localhost:8800>
+3. **GUI**: `.venv/bin/python gui/app.py --model data/models/orb.pt` and open <http://localhost:8800>
    (Chrome, Safari, Firefox, Edge). Keep that terminal open: closing it (or Ctrl+C) stops the GUI.
 
 **IT | EN** switches the page to Italian (also `http://localhost:8800/?lang=it`); **Contrast** gives a
@@ -639,32 +805,46 @@ included. Ctrl+C ends the tunnel. If port 8800 is taken on your device, use `-L 
 
 ### 7.1 Status: the camera is calibrated
 
-The calibration was done on **2026-12-18** with the camera in its current (tilted) mount: **mean error 1.36 mm**
-over 53 views (max 6.8 mm). It is in the repository (`data/camera/handeye.json`), so a fresh clone works without
-calibrating, **as long as the camera has not been moved on the wrist**.
+The calibration was done on **2026-12-18** with the camera in its current (tilted, about 15°) mount: **mean error
+0.15 mm** on the table holes (max 0.59 mm, 0.18 px), from 53 views, 172 holes and 8,223 sightings. It is in the
+repository (`data/camera/handeye.json`), so a fresh clone works without calibrating, **as long as the camera has
+not been moved on the wrist**.
+
+![Calibration: predicted table holes in every view](docs/img/calibration.gif)
+
+*Each frame is one of the 53 calibration views. The green rings are where the calibration predicts the table holes
+should be, given the robot's pose. They sit on the real holes in every view.*
 
 ### 7.2 How the calibration works
 
-The parts stay still on the table and the robot moves around them in small steps, following each part from frame
-to frame. Only one camera position on the wrist explains where the parts and the table plane appear in every
-frame; it is fitted by least squares (`HandEye.fit()` in `gui/orbcam.py`: unknowns are the camera-to-tool
-transform and each part's top point; the table must be horizontal at `task.table_z`). The part centres are taken
-from the dark outline of each part in the colour picture, which is sharper than the depth.
+It has two stages:
+
+1. **Collect the views (robot moves).** The parts stay still on the table and the robot moves around them in small
+   steps, following each part from frame to frame. Each view is saved with its colour picture, depth and robot pose
+   in `data/camera/calib/`. A first fit from the part centres (`HandEye.fit()` in `gui/orbcam.py`) gives a
+   calibration good to about 1.4 mm.
+2. **Refit on the table holes (no motion).** `tools/refit_handeye_holes.py` finds the table holes in every saved
+   picture. Each hole is a fixed point on the table (at `task.table_z`), so the camera-to-tool pose, the lens
+   distortion (k1, k2) and every hole's X and Y are fitted together, minimising the pixel error of every hole in
+   every view (`scipy.optimize.least_squares`). That brings the error down to 0.15 mm.
+
+The small `shift` in `handeye.json` (−1.1, +2.0 mm) was measured afterwards by putting the jaws over a table hole.
+It corrects what is left between the camera and the jaws.
 
 ```mermaid
 flowchart LR
     A["home, parts still,<br/>gripper vertical"] --> B["move a little<br/>(at most 10 mm / 15 deg)"]
-    B --> C["frame: colour + depth<br/>+ robot pose"]
-    C --> D["table plane + centre of each part"]
-    D --> E{"all moves done?"}
+    B --> C["save view: colour + depth<br/>+ robot pose"]
+    C --> E{"all moves done?"}
     E -- no --> B
-    E -- yes --> F["fit camera to tool<br/>(least squares)"]
-    F --> G["handeye.json,<br/>mean error in the log"]
+    E -- yes --> F["first fit on part centres<br/>(~1.4 mm)"]
+    F --> G["refit on table holes<br/>+ lens distortion (0.15 mm)"]
+    G --> H["data/camera/handeye.json"]
 ```
 
 ### 7.3 How to redo it
 
-The button was taken off the GUI once the calibration was good; the routine is still in the GUI server and is
+The button was taken off the GUI once the calibration was good. The routine is still in the GUI server and is
 started with one command.
 
 **Before:**
@@ -672,8 +852,9 @@ started with one command.
 - [ ] Two or three dark parts (for example the task's base, ring and hexagon) **apart on the table**, fully in the
       picture and **not at its edge**. They **must not move** during the calibration.
 - [ ] Robot at **home** (**Go home**): gripper **vertical** (W 180°, P 0°), at least **20 cm above the table**.
+- [ ] Good, even light on the table: the holes must be clearly dark on the plate.
 
-**Run** (in a second terminal on the robot PC, while the GUI runs):
+**Stage 1, collect the views** (in a second terminal on the robot PC, while the GUI runs):
 ```bash
 curl -X POST http://localhost:8800/api/handeye -d '{}'
 ```
@@ -683,12 +864,19 @@ vertical, two diagonal combinations; at most 10 mm or 15° at a time), a few min
 ```
 camera calibrated on <N> views: error mean <a> mm, max <b> mm; camera tilted <t> deg, at [<x>, <y>, <z>] mm from the tool point ...
 ```
-The result is used at once and saved in `data/camera/handeye.json`; the frames are kept in `data/camera/calib/`
-and `data/camera/calib_frames.json`. If the robot stops halfway, the GUI fits on what it has measured.
+The views are saved in `data/camera/calib/` and `data/camera/calib_frames.json`. If the robot stops halfway, the
+GUI fits on what it has measured.
+
+**Stage 2, refit on the table holes** (no robot motion):
+```bash
+.venv/bin/python tools/refit_handeye_holes.py
+```
+It writes `data/camera/handeye.json` (the stage-1 result is kept as `data/camera/handeye_parts.json`) and prints
+the mean error. **Restart the GUI** to load it.
 
 | Mean error | Meaning |
 |---|---|
-| below **2 mm** | good: **commit and push** `data/camera/handeye.json` so the next person gets it |
+| below **0.5 mm** (stage 2) | good: **commit and push** `data/camera/handeye.json` so the next person gets it |
 | above **2 mm** | the log says *WARNING: the calibration looks poor*: a part moved, the light changed, or a part was at the edge. Redo, do not commit |
 
 | Message | Fix |
@@ -734,7 +922,7 @@ It **puts the ring on the base**, then **screws the hexagon onto the ring**, and
 
 ```mermaid
 flowchart TB
-    F["colour + depth of the same moment,<br/>robot standing still at home"] --> Y{"YOLO model<br/>(data/models/wrist.pt)"}
+    F["colour + depth of the same moment,<br/>robot standing still at home"] --> Y{"YOLO model<br/>(data/models/orb.pt)"}
     Y -- "boxes + class<br/>(base, ring, hex, base_ring, assembled)" --> D["centre of each part's top surface<br/>from the depth inside the box"]
     Y -- "nothing found" --> DO["depth only: raised blobs on the table,<br/>classified by height and shape"]
     D --> R["rotation from the straight edges<br/>(hexagon sides, ring/base flats): policy/orient.py"]
@@ -774,8 +962,12 @@ flowchart TB
   jaws close along robot +X) give the tool R (`grip_r()` in `policy/task.py`).
 - **Heights.** All Z values come from measured numbers in `robot/config.yaml`, section `task:`
   ([section 10](#10-task-settings)). If one is `null`, the task refuses to run in Live.
-- **Re-centring.** When the gripper stops just above a part, the camera measures it again from close by and the
-  robot moves over it (`orbcam.refine`: up to 3 tries; corrections over 20 mm are not trusted).
+- **Re-centring.** When the gripper stops above a part, the camera looks again from 10 cm higher (whole part in
+  view), fits the part's outline and corrects the **jaw rotation**. The position stays the one from the home photo,
+  which is already accurate (`orbcam.refine`: `look_dz`, `use_xy: false`, `use_angle: true`, one look; corrections
+  over 40 mm are not trusted). The close-ups are saved in `data/looks/`.
+
+![Close-ups during a run](docs/img/closeups.jpg)
 - **Screwing** (`task.screw`): step angle, descent per turn, turns at the same height to catch the thread, and a
   limit so the jaw tips never reach the ring top.
 - **History.** Every run is saved in `data/runs/<date_time>/` (start photo, detections, targets, nudges, log) and
@@ -837,8 +1029,10 @@ open, above, down, close, up; with *Go back afterwards* ticked it then goes home
 
 **If something goes wrong** during the task: **Stop** (or Esc), then [section 5.3](#53-when-the-robot-stops).
 
-**Saved corrections** (`data/corrections.json`, the card under the steps) were made for the old camera and are **not
-applied** with the Orbbec; the card is kept for reference.
+**Nudges** can be held down to repeat. **Saved corrections** (the card under the steps): *Save this run's corrections*
+stores the average of this run's nudges per part, and they are applied at the start of every next run. With the
+Orbbec they live in their own file, `data/corrections_orb.json` (the old `data/corrections.json` belongs to the
+previous camera). *Clear* empties them.
 
 ## 10. Task settings
 
@@ -860,20 +1054,26 @@ Restart the GUI after changing the file.
 
 ## 11. Improving the part detection (re-training YOLO)
 
-`data/models/wrist.pt` was trained on pictures of the **previous** USB wrist camera. On the Orbbec it still finds the
-parts, and where it does not, the depth-only finder takes over. For best results train a model on Orbbec pictures:
+`data/models/orb.pt` is the model in use. It is YOLO11s trained on **50 labelled Orbbec photos** of this table (42
+for training, 8 for validation). On its validation photos it finds every part (precision 0.98, recall 0.97, mAP50
+1.0). Retrain it when the parts, the table or the light change, or when it starts missing parts:
+
+![The detector on nine different layouts](docs/img/detections.jpg)
 
 1. **Collect**: **Take a photo** many times with the parts in different places and rotations, in all three scenes
    (apart, base + ring, assembled), and with some unrelated objects. Photos go to `data/orbsnaps/`.
 2. **Label**: with the GUI running open <http://localhost:8800/label>. It shows the photos of `data/orbsnaps/`
-   (set `orbbec` in `policy/labels.py`, environment variable `MADE_LABELS`). Draw a box per part with its class
+   (the `orbbec` set, the default in `policy/labels.py`). Draw a box per part with its class
    (base, ring, hex, base_ring, assembled; do not label other objects). Labels are saved in `data/labels_orb/`
    (in git). *Export* writes a YOLO dataset to `data/yolo_orb/`.
 3. **Train**: `.venv/bin/python policy/train_parts.py orb` → `data/models/orb.pt` (starts from `yolo11s.pt`,
    120 epochs). On Linux/Windows first change `device="mps"` in `policy/train_parts.py` to `0` (NVIDIA) or `"cpu"`
-   (slow).
-4. **Use**: start the GUI with `--model data/models/orb.pt`. If it works better, add the model to git
-   (`git add -f data/models/orb.pt`) and update the start command in this README.
+   (slow). Keep a copy of the old `orb.pt` to compare.
+4. **Use**: restart the GUI with `--model data/models/orb.pt`, check it on a few photos and runs, then commit and
+   push `data/models/orb.pt`.
+
+The photos themselves (`data/orbsnaps/`) are not in git (they are large); only the labels are. To retrain from the
+same photos, copy `data/orbsnaps/` from the robot PC.
 
 ---
 
@@ -941,11 +1141,12 @@ parts, and where it does not, the depth-only finder takes over. For best results
 | `policy/train_parts.py` | YOLO training |
 | `tools/orbbec_server.py` | camera helper (port 8805) |
 | `tools/install_camera_service.sh` | macOS: helper as a system service |
+| `tools/refit_handeye_holes.py` | camera calibration, stage 2: refit on the table holes (7.3) |
 | `tools/orbbec_grab.py`, `orbbec_view.py`, `orbbec_viewer.sh` | camera test, live viewer, OrbbecViewer shortcut (macOS) |
 | `tools/extcam_*`, `wrist_calibrate.py`, `look_calibrate.py`, `robot/calib.py` | older cameras (history) |
 | `policy/run_detection.py`, `claude_vlm.py`, `llm_shim/`, `third_party/Atlas` | first version, offline tracking (history) |
 | `yolo11n.pt`, `yolo11s.pt` | YOLO start weights for training |
-| `docs/img/` | pictures in this README |
+| `docs/img/` | pictures in this README, made from the project's own photos, runs and calibration data |
 
 Written while working (under `data/`, not in git): `orbsnaps/` (photos from **Take a photo**: colour, depth `.npy`,
 pose `.json`), `looks/` (close-ups while re-centring), `runs/` (task runs and training runs), `nudges.csv`,
@@ -955,8 +1156,8 @@ pose `.json`), `looks/` (close-ups while re-centring), `runs/` (task runs and tr
 
 **Open points for the next person**
 
-- **Re-train YOLO on Orbbec pictures** (section 11) and check the task over many runs; look at `data/nudges.csv`
-  for a constant offset.
+- **Run the task many times** and look at `data/nudges.csv` for a constant offset; add more labelled photos
+  (section 11) where the detector hesitates.
 - `requirements.txt` lists only the basic packages; also install `ultralytics scipy pyorbbecsdk2` (4.3).
 - The GUI still loads the old iRVision calibration (`data/calib_wide/calib_wide.json`) at start, and **clicking a
   point on the picture** converts it with that old calibration: with the Orbbec, choose found objects, not clicked
