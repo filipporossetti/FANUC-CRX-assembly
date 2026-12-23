@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/banner.jpg" alt="made-cobot: a FANUC CRX cobot that finds three loose parts, picks them up and screws them together, guided by a 3D camera on its wrist">
+  <img src="docs/img/banner.jpg" alt="FANUC-CRX-assembly: a FANUC CRX cobot that finds three loose parts, picks them up and screws them together, guided by a 3D camera on its wrist">
 </p>
 
 <p align="center">
@@ -149,7 +149,7 @@ set-ups, from the controller's iRVision camera to the Orbbec 3D camera (see [his
 ## Quick start
 
 ```bash
-git clone --recurse-submodules https://github.com/filipporossetti/made-cobot.git && cd made-cobot
+git clone --recurse-submodules https://github.com/filipporossetti/FANUC-CRX-assembly.git && cd FANUC-CRX-assembly
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt ultralytics scipy pyorbbecsdk2
 sudo -E .venv/bin/python tools/orbbec_server.py &            # camera helper (macOS needs sudo; see 4.8)
 .venv/bin/python gui/app.py --model data/models/orb.pt       # open http://localhost:8800
@@ -417,13 +417,13 @@ python3 --version               # 3.10 or newer
 ### 4.2 Get the code
 
 ```bash
-git clone --recurse-submodules https://github.com/filipporossetti/made-cobot.git
-cd made-cobot
+git clone --recurse-submodules https://github.com/filipporossetti/FANUC-CRX-assembly.git
+cd FANUC-CRX-assembly
 ```
 
 `--recurse-submodules` also downloads `third_party/Atlas` (an old offline tracker, see
 [history](#14-open-points-and-project-history)); the GUI does not need it. The commands below assume the folder is
-`~/made-cobot` (macOS/Linux) or `C:\Users\<you>\made-cobot` (Windows).
+`~/FANUC-CRX-assembly` (macOS/Linux) or `C:\Users\<you>\FANUC-CRX-assembly` (Windows).
 
 ### 4.3 Python environment and packages
 
@@ -433,7 +433,7 @@ expect exactly that name). `requirements.txt` has only the basic packages: also 
 
 **macOS / Linux:**
 ```bash
-cd ~/made-cobot
+cd ~/FANUC-CRX-assembly
 python3.13 -m venv .venv          # Linux: python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt ultralytics scipy pyorbbecsdk2
@@ -442,7 +442,7 @@ python3.13 -m venv .venv          # Linux: python3 -m venv .venv
 
 **Windows (PowerShell):**
 ```powershell
-cd $HOME\made-cobot
+cd $HOME\FANUC-CRX-assembly
 py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install --upgrade pip
 .venv\Scripts\pip install -r requirements.txt ultralytics scipy pyorbbecsdk2
@@ -611,7 +611,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/eu.made.orbbec.plist
 ```
 The script points the service at **this** folder's `.venv`: if you move the folder, run it again.
 
-**Linux (systemd):** create `/etc/systemd/system/made-orbbec.service` (replace `/home/you/made-cobot` and `you`):
+**Linux (systemd):** create `/etc/systemd/system/made-orbbec.service` (replace `/home/you/FANUC-CRX-assembly` and `you`):
 ```ini
 [Unit]
 Description=MADE cobot - Orbbec camera helper
@@ -619,8 +619,8 @@ After=network.target
 
 [Service]
 User=you
-WorkingDirectory=/home/you/made-cobot
-ExecStart=/home/you/made-cobot/.venv/bin/python tools/orbbec_server.py
+WorkingDirectory=/home/you/FANUC-CRX-assembly
+ExecStart=/home/you/FANUC-CRX-assembly/.venv/bin/python tools/orbbec_server.py
 Restart=always
 RestartSec=2
 
@@ -635,10 +635,10 @@ sudo systemctl stop made-orbbec              # free the camera for OrbbecViewer
 ```
 
 **Windows:** simplest is a PowerShell window left open with
-`cd $HOME\made-cobot; .venv\Scripts\python tools\orbbec_server.py`. To start it automatically:
+`cd $HOME\FANUC-CRX-assembly; .venv\Scripts\python tools\orbbec_server.py`. To start it automatically:
 *Task Scheduler → Create Task*: trigger **At log on**; action **Start a program**,
-program `C:\Users\<you>\made-cobot\.venv\Scripts\pythonw.exe`, arguments `tools\orbbec_server.py`,
-*Start in* `C:\Users\<you>\made-cobot`; in *Settings* tick "If the task fails, restart every 1 minute".
+program `C:\Users\<you>\FANUC-CRX-assembly\.venv\Scripts\pythonw.exe`, arguments `tools\orbbec_server.py`,
+*Start in* `C:\Users\<you>\FANUC-CRX-assembly`; in *Settings* tick "If the task fails, restart every 1 minute".
 
 ### 4.9 The robot program PC_SERVER
 
@@ -658,7 +658,7 @@ list) shows **PC_SERVER**. Only on a new or reset controller, set it up again:
 ### 4.10 First start and checklist
 
 ```bash
-cd ~/made-cobot
+cd ~/FANUC-CRX-assembly
 .venv/bin/python gui/app.py --model data/models/orb.pt
 # -> "GUI on http://localhost:8800  (DRY RUN)"
 ```
